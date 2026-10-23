@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { BANNER_BY_ID, TICKETS, UPGRADES_PER_RARE_TICKET, itemName } from "../engine/banners.js";
 import { positionLabel } from "../engine/track.js";
-import { groupSteps, pathRewards, planRuns, ticketText } from "../derive.js";
+import { groupSteps, pathRewards, planRuns, ticketText, ticketsLeft } from "../derive.js";
 
 // "Dark Catseye ×3: 13A · 56B · 105AR" — green = this path gets it, struck =
 // this path passes it without taking it.
@@ -64,7 +64,7 @@ function AppearanceRow({ item, list, banners, got, end, onJump }) {
   );
 }
 
-export function PathList({ search, banners, pathIndex, setPathIndex, onFollow, ampuriUrl }) {
+export function PathList({ search, banners, tickets, pathIndex, setPathIndex, onFollow, ampuriUrl }) {
   const { status, result, error } = search;
   if (status === "error") return <p className="error">Search failed: {error}</p>;
   if (!result) return <p className="muted">{status === "searching" ? "Searching…" : ""}</p>;
@@ -88,6 +88,7 @@ export function PathList({ search, banners, pathIndex, setPathIndex, onFollow, a
           onFollow={() => onFollow(p)}
           ampuriUrl={ampuriUrl}
           banners={banners}
+          tickets={tickets}
         />
       ))}
     </div>
@@ -95,17 +96,27 @@ export function PathList({ search, banners, pathIndex, setPathIndex, onFollow, a
 }
 
 // The short plan at the top of a path: how many draws on each banner, in
-// order — "10× Normal+ → 1× Lucky Ticket → 9× Normal+ → 1× Catseye 🎯".
+// order — "10× Normal+ → 1× Lucky Ticket → 9× Normal+ → 1× Catseye 🎯". Ticking
+// "Tickets left after each step" adds, under each run, how many tickets of its
+// kind you'll have left after it.
 const SHOW_RUNS = 12;
 
-function Plan({ path }) {
+function Plan({ path, tickets }) {
   const runs = planRuns(path.steps);
   const [all, setAll] = useState(false);
+  const [showLeft, setShowLeft] = useState(false);
   const shown = all ? runs : runs.slice(0, SHOW_RUNS);
   const range = (r) => (r.count > 1 ? `${r.from.pos}–${r.to.pos}` : r.from.pos);
+  const left = showLeft ? ticketsLeft(runs, tickets) : null;
   return (
     <div className="plan">
-      <span className="plan-label">Plan <span className="plan-hint">— roll in this order</span></span>
+      <div className="plan-head">
+        <span className="plan-label">Plan <span className="plan-hint">— roll in this order</span></span>
+        <label className="plan-toggle" onClick={(e) => e.stopPropagation()}>
+          <input type="checkbox" checked={showLeft} onChange={(e) => setShowLeft(e.target.checked)} />
+          Tickets left after each step
+        </label>
+      </div>
       {shown.map((r, i) => (
         <React.Fragment key={i}>
           {i > 0 && <span className="plan-arrow" aria-hidden="true">→</span>}
@@ -121,6 +132,7 @@ function Plan({ path }) {
                   : `${r.hits.length} items`}
               </span>
             )}
+            {left && <span className="run-left">{left[i][r.ticket]} {TICKETS[r.ticket].short} left</span>}
           </span>
         </React.Fragment>
       ))}
@@ -171,7 +183,7 @@ function Rewards({ steps, banners }) {
   );
 }
 
-function PathCard({ path, rank, selected, onSelect, onFollow, ampuriUrl, banners }) {
+function PathCard({ path, rank, selected, onSelect, onFollow, ampuriUrl, banners, tickets }) {
   const hits = path.steps.filter((s) => s.hit);
   // Steps render only when opened, and long hit lists start collapsed: long
   // paths × 10 cards is a lot of DOM.
@@ -198,7 +210,7 @@ function PathCard({ path, rank, selected, onSelect, onFollow, ampuriUrl, banners
           I followed this path
         </button>
       </div>
-      <Plan path={path} />
+      <Plan path={path} tickets={tickets} />
       <div className="path-hits">
         {shownHits.map((s) => (
           <span key={`${s.m}.${s.banner}`} className="hit">

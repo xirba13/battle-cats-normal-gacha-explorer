@@ -36,7 +36,9 @@ your inputs live in the page link — bookmark it to keep them.
 3. **Results** — every appearance of those items your tickets can reach (e.g.
    `Dark Catseye: 22A, 56B, 105AR`), and the best paths. Each path starts with
    a short **plan** — how many draws on which banner, in order:
-   `10× Normal+ → 1× Lucky Ticket → 9× Normal+ → 1× Catseye 🎯 Dark Catseye (20A)`,
+   `10× Normal+ → 1× Lucky Ticket → 9× Normal+ → 1× Catseye 🎯 Dark Catseye (20A)`
+   (tick **Tickets left after each step** to see how many of that step's
+   tickets you'll have left),
    and the **NP and Rare Tickets** its draws give, per selected banner (a cat
    is 2 NP on Normal+ and 1 on Normal, a Li'l cat 1 NP on Lucky Ticket; every
    5 base upgrades from Normal / Normal+ are a Rare Ticket).

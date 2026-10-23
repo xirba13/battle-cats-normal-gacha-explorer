@@ -194,6 +194,7 @@ function Tracker({ st, update, setNotice }) {
               <PathList
                 search={search}
                 banners={derived.banners}
+                tickets={tickets}
                 pathIndex={pathIndex}
                 setPathIndex={setPathIndex}
                 onFollow={followPath}

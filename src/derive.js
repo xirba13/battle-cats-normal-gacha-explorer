@@ -116,6 +116,16 @@ export function planRuns(steps) {
   return runs;
 }
 
+// The tickets you have left after each run of the plan, counting down from
+// `tickets` ({ normal, lucky, luckyG }).
+export function ticketsLeft(runs, tickets) {
+  const left = { normal: tickets.normal || 0, lucky: tickets.lucky || 0, luckyG: tickets.luckyG || 0 };
+  return runs.map((r) => {
+    left[r.ticket] -= r.count;
+    return { ...left };
+  });
+}
+
 // Group a path's steps for display: plain rolls on the same banner collapse
 // into one line ("12A–15A · Lucky Ticket ×4"); hits and dupes stay separate.
 export function groupSteps(steps) {

@@ -242,8 +242,17 @@ button.link:hover { background: none; }
   font-size: 13px;
 }
 .path.selected .plan { border-color: var(--teal); }
-.plan-label {
+.plan-head {
   flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+.plan-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.plan-toggle input { margin: 0; }
+.plan-label {
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -261,6 +270,8 @@ button.link:hover { background: none; }
 }
 /* The item names may wrap, so a run that collects two items still fits a phone. */
 .plan .run-hits { margin-left: 6px; color: var(--target); font-weight: 600; white-space: normal; }
+/* "5 normal left" (that run's ticket kind) under the run, when "Tickets left after each step" is ticked. */
+.plan .run-left { display: block; font-size: 11px; color: var(--muted); }
 .plan-arrow { color: var(--muted); }
 .unverified { color: #b01f1f; font-weight: 700; }
 .path-hits { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 2px; font-size: 13px; }

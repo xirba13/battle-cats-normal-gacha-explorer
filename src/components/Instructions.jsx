@@ -47,7 +47,9 @@ export default function Instructions() {
         <li>
           <b>Results:</b> where each item appears within reach of your tickets (e.g. 22A, 56B, 105AR), and the best
           paths. Each path starts with a short <b>plan</b> — how many draws to do on each banner, in order, e.g.
-          “10× Normal+ → 1× Lucky Ticket → 9× Normal+ → 1× Catseye 🎯 Dark Catseye”. It also shows the{" "}
+          “10× Normal+ → 1× Lucky Ticket → 9× Normal+ → 1× Catseye 🎯 Dark Catseye”. Tick{" "}
+          <b>Tickets left after each step</b> on a plan to see how many tickets of that step's kind you'll have left.
+          Each path also shows the{" "}
           <b>NP and Rare Tickets</b> its draws give, for each selected banner that gives them: a cat is 2 NP on
           Normal+ and 1 on Normal, a Li'l cat is 1 NP on Lucky Ticket, and every 5 base upgrades from Normal /
           Normal+ are a Rare Ticket. Pick a path to see which appearances it gets (green) and which it skips (struck

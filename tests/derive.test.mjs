@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { baseBannerId, deriveTracker, findAppearances, pathRewards, planRuns } from "../src/derive.js";
+import { baseBannerId, deriveTracker, findAppearances, pathRewards, planRuns, ticketsLeft } from "../src/derive.js";
 import { MAX_ROWS } from "../src/engine/track.js";
 import { emptyState } from "../src/urlstate.js";
 
@@ -83,4 +83,20 @@ test("the plan groups consecutive draws on the same banner", () => {
   assert.equal(runs[1].ticket, "lucky");
   assert.deepEqual(runs[3].hits.map((h) => h.pos), ["5A"]);
   assert.deepEqual(planRuns([]), []);
+});
+
+test("tickets left after each run of the plan count down per ticket kind", () => {
+  const runs = [
+    { ticket: "normal", count: 5 }, // 5× Normal+
+    { ticket: "normal", count: 2 }, // 2× Catseye
+    { ticket: "lucky", count: 3 }, // 3× Lucky Ticket
+    { ticket: "normal", count: 1 }, // 1× Catseye
+  ];
+  assert.deepEqual(ticketsLeft(runs, { normal: 10, lucky: 10, luckyG: 0 }), [
+    { normal: 5, lucky: 10, luckyG: 0 },
+    { normal: 3, lucky: 10, luckyG: 0 },
+    { normal: 3, lucky: 7, luckyG: 0 },
+    { normal: 2, lucky: 7, luckyG: 0 },
+  ]);
+  assert.deepEqual(ticketsLeft([], { normal: 4 }), []);
 });
