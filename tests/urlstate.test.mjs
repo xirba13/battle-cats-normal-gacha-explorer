@@ -64,6 +64,23 @@ test("the base banner must be a normal-ticket banner, or 'any'", () => {
   assert.equal(parseHash("#base=nope").base, "");
 });
 
+test("new plans start balanced, old multi-banner links keep their ranking, and preferences round-trip", () => {
+  const fresh = { ...emptyState(), banners: ["np", "ce"] };
+  assert.equal(fresh.keep, 95);
+  assert.equal(parseHash("#b=np,ce").keep, 100);
+  assert.equal(parseHash("#b=np,ce&base=any").base, "any");
+  assert.match(buildHash(fresh), /keep=95/);
+  for (const keep of [100, 95, 90, 75, 0]) {
+    for (const banners of [["np", "ce"], ["n", "cf", "lt"], ["ce"]]) {
+      const st = { ...fresh, banners, keep };
+      assert.deepEqual(parseHash(buildHash(st)), st);
+    }
+  }
+  for (const junk of ["-1", "", "70", "0x0", "constructor", "95oops"]) {
+    assert.equal(parseHash(`#b=np,ce&keep=${junk}`).keep, 100);
+  }
+});
+
 test("JavaScript's built-in object keys aren't accepted as items or banners", () => {
   const st = parseHash("#last=constructor&i=__proto__,toString,hasOwnProperty,dark-catseye&b=constructor,__proto__,ce");
   assert.equal(st.lastItem, "");

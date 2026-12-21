@@ -3,10 +3,13 @@
 // optimal within the time budget, and how many partial paths it explored.
 // Base banner as the app defaults it (Normal+ when it's picked).
 import { findPaths } from "../src/engine/search.js";
-import { baseBannerId } from "../src/derive.js";
+import { baseBannerId, pathRewards } from "../src/derive.js";
+import { emptyState } from "../src/urlstate.js";
 
 const SEED = 3141592653;
 const SCENARIOS = [
+  ["long plan: 600 normal", ["np", "ce"], { normal: 600 }, ["dark-catseye"]],
+  ["long mixed plan: 1000 normal / 1000 lucky", ["np", "ce", "lt"], { normal: 1000, lucky: 1000 }, ["dark-catseye"], 654738322, ""],
   ["typical: Catseye + Lucky, 30 normal / 10 lucky", ["ce", "lt"], { normal: 30, lucky: 10 }, ["dark-catseye", "uber-rare-catseye"]],
   ["medium: 4 banners, 100 normal / 30 lucky", ["np", "cf", "ce", "lt"], { normal: 100, lucky: 30 }, ["dark-catseye", "uber-rare-catseye", "epic-catfruit", "treasure-radar"]],
   ["two ticket kinds, big: 200 normal / 50 lucky", ["np", "cf", "ce", "lt"], { normal: 200, lucky: 50 }, ["dark-catseye", "uber-rare-catseye", "epic-catfruit", "treasure-radar"]],
@@ -19,12 +22,15 @@ const SCENARIOS = [
 ];
 
 const budget = Number(process.argv[2]) || 3000;
-for (const [name, bannerIds, tickets, targets] of SCENARIOS) {
+for (const [name, bannerIds, tickets, targets, seed = SEED, lastItem = "cat-energy"] of SCENARIOS) {
   const t0 = performance.now();
   let quickMs = null;
   let quick = null;
   const res = findPaths(
-    { seed: SEED, lastItem: "cat-energy", bannerIds, tickets, targets, baseBannerId: baseBannerId({ banners: bannerIds, base: "" }) },
+    {
+      seed, lastItem, bannerIds, tickets, targets,
+      baseBannerId: baseBannerId({ banners: bannerIds, base: "" }), keepBase: emptyState().keep,
+    },
     {
       timeBudgetMs: budget,
       onUpdate: (r) => {
@@ -36,9 +42,17 @@ for (const [name, bannerIds, tickets, targets] of SCENARIOS) {
     }
   );
   const best = res.paths[0];
+  if (res.paths.some((p) => !p.verified)) throw new Error(`Invalid plan in ${name}`);
   console.log(
     `${name}\n  first answer ${quickMs?.toFixed(0) ?? "-"} ms (${quick ?? "-"} appearances) | final ${res.stats.ms} ms, ` +
       `${res.exact ? "PROVEN optimal" : "best found (" + res.stats.phase + ")"}: ${best?.appearances ?? 0} appearances, ` +
-      `tickets ${best ? `${best.tickets.normal}/${best.tickets.lucky}/${best.tickets.luckyG}` : "-"} | ${res.stats.labels} partial paths`
+      `tickets ${best ? `${best.tickets.normal}/${best.tickets.lucky}/${best.tickets.luckyG}` : "-"} | ` +
+      `${res.stats.labels} partial paths` + (res.stats.entries ? `, ${res.stats.entries} ticket balances` : "")
   );
+  if (res.comparison) {
+    const ref = res.comparison;
+    const { normal } = pathRewards(best.steps);
+    console.log(`  base first → balanced | switches ${ref.switches} → ${best.ease.runs - 1} | ` +
+      `NP ${ref.np} → ${normal.np} | Rare Tickets ${ref.rareTickets} → ${normal.rareTickets}`);
+  }
 }

@@ -1,14 +1,48 @@
 import React from "react";
-import { BANNERS, TICKETS, bannerItems, itemName } from "../engine/banners.js";
+import { BANNERS, BANNER_BY_ID, TICKETS, bannerItems, itemName } from "../engine/banners.js";
 import { baseBannerId, formatChance } from "../derive.js";
-import { toggleBanner } from "../urlstate.js";
+import { KEEP_LEVELS, toggleBanner } from "../urlstate.js";
 
 export function TicketBadge({ kind }) {
   return <span className={`ticket-badge t-${kind}`}>{TICKETS[kind].short}</span>;
 }
 
+export function PlanStyle({ st, update, label = "Plan style" }) {
+  const base = BANNER_BY_ID[baseBannerId(st)];
+  if (!base) return null;
+  const labels = {
+    100: `Maximize ${base.name} draws`,
+    95: "Balanced · keep 95%",
+    90: "Keep 90%",
+    75: "Keep 75%",
+    0: "Fewest switches",
+  };
+  return (
+    <label className="plan-style">
+      {label}
+      <select value={st.keep} onChange={(e) => update({ keep: Number(e.target.value) })}>
+        {KEEP_LEVELS.map((level) => <option key={level} value={level}>{labels[level]}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function styleHint(st, base) {
+  if (!base) {
+    const normal = st.banners.includes("np") ? "Normal+" : st.banners.includes("n") ? "Normal" : "";
+    return "Minimize switches without favoring a banner." +
+      (normal ? ` To protect NP and Rare Tickets, choose ${normal} and Balanced.` : "");
+  }
+  if (st.keep === 100) return `Maximize total ${base.name} draws across the whole plan. If totals tie, use fewer switches.`;
+  if (st.keep === 0) return `Minimize switches first. If two plans switch equally often, prefer more ${base.name} draws.` +
+    (base.npPerCat ? " NP and Rare Tickets can drop. Balanced protects both." : "");
+  const rewards = base.npPerCat ? "draws, NP and Rare Tickets" : "draws";
+  return `Minimize switches while keeping at least ${st.keep}% of ${base.name} ${rewards} compared with maximizing ${base.name} draws.`;
+}
+
 export function BannerPicker({ st, update }) {
   const toggle = (id) => update((s) => ({ banners: toggleBanner(s.banners, id) }));
+  const base = BANNER_BY_ID[baseBannerId(st)];
   const normalBanners = BANNERS.filter((b) => b.ticket === "normal" && st.banners.includes(b.id));
   const luckyBanners = BANNERS.filter((b) => b.ticket !== "normal" && st.banners.includes(b.id));
   return (
@@ -26,34 +60,35 @@ export function BannerPicker({ st, update }) {
           );
         })}
       </div>
-      <p className="muted small">Normal and Normal+ can't both be picked: ticking one unticks the other.</p>
+      <p className="muted small">Choose Normal or Normal+. Selecting one clears the other.</p>
       {normalBanners.length > 1 && (
-        <label className="base-pick">
-          Base banner for normal tickets
-          <select value={st.base === "any" ? "any" : baseBannerId(st)} onChange={(e) => update({ base: e.target.value })}>
-            {normalBanners.map((b) => (
-              <option key={b.id} value={b.id}>{b.name}</option>
-            ))}
-            <option value="any">Any — fewest banner switches</option>
-          </select>
-          <span className="muted small">
-            {st.base === "any"
-              ? "Plans switch banners as little as possible."
-              : "Draws that just move you forward stay on it; other banners only when that gets more items or saves tickets."}
-          </span>
-        </label>
+        <div className="base-options">
+          <div className="base-pick">
+            <label>
+              Base banner for normal tickets
+              <select value={base?.id ?? "any"} onChange={(e) => update({ base: e.target.value })}>
+                {normalBanners.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+                <option value="any">Any · no base</option>
+              </select>
+            </label>
+            <PlanStyle st={st} update={update} />
+          </div>
+          <p className="small">{styleHint(st, base)} <span className="muted">Wanted items and ticket savings always come first.</span></p>
+        </div>
       )}
       {normalBanners.length > 0 && luckyBanners.length > 0 && (
         <label className="base-pick">
           Save first
-          <select value={st.save} onChange={(e) => update({ save: e.target.value })}>
+          <select aria-label="Save first" aria-describedby="save-hint" value={st.save} onChange={(e) => update({ save: e.target.value })}>
             <option value="lucky">Lucky tickets</option>
             <option value="normal">Normal tickets</option>
           </select>
-          <span className="muted small">
+          <span className="muted small" id="save-hint">
             {st.save === "normal"
-              ? "Plans spend lucky tickets first, and normal tickets only where they're needed."
-              : "Plans spend normal tickets first, and lucky tickets only where they're needed."}
+              ? "Spend as few normal tickets as possible overall. Some normal rolls may come early."
+              : "Spend as few Lucky and Lucky G tickets as possible overall. Some Lucky rolls may come early."}
           </span>
         </label>
       )}

@@ -4,14 +4,18 @@
 // the fewest tickets of the kind you're saving: by default lucky + lucky G
 // combined, then normal (input.saveTickets "normal" turns that round). Each
 // banner spends only its own ticket kind (see banners.js). Among equally good
-// paths, the easiest to follow wins: the most normal-ticket draws on your base
-// banner (e.g. Normal+), then the fewest banner switches. Without a base banner
-// it's just the fewest switches.
+// paths, the reference maximizes base draws and then minimizes switches.
+// keepBase < 100 minimizes switches within the chosen fraction of those
+// draws and rewards. Without a base banner only switches matter.
 //
 // Positions only move forward, so the search sweeps seed states in order and
 // keeps, per (state, last-item key), the partial paths nobody beats on every
 // count (appearances up; normal, lucky, lucky G used down). Partial paths are
 // bucketed by their (lucky, lucky G) usage so inserting one is cheap.
+//
+// For normal tickets plus one Lucky kind, split.js minimizes the saved
+// ticket cost directly for each balance of the other ticket. This avoids
+// keeping millions of partial paths with different ticket splits.
 //
 // With all three ticket kinds and large budgets the exact sweep can take
 // seconds-to-minutes, so findPaths is "anytime": quick beam passes first (fast,
@@ -21,16 +25,20 @@
 // is shown (same safety net as the rare-gacha explorer).
 
 import { BANNER_BY_ID } from "./banners.js";
-import { advance } from "./rng.js";
-import { MAX_ROWS, buildTrack, outcome, positionLabel, reachability, rollCell } from "./track.js";
+import { verifyPath } from "./plan.js";
+import { splitOptimum } from "./split.js";
+import { MAX_TIES, fewestSwitches, limitsFor, mergeRuns } from "./switches.js";
+import { MAX_ROWS, buildTrack, outcome, positionLabel, reachability } from "./track.js";
+
+export { verifyPath };
 
 const TICKET_INDEX = { normal: 0, lucky: 1, luckyG: 2 };
 
 export const DEFAULTS = { timeBudgetMs: 3000, maxLabels: 1_500_000, topK: 10 };
 
-// The exact per-(state, rolls left) bound grows with depth × tickets; past this
-// many entries (~16 MB) a cheaper, looser bound is used instead.
-const BOUND_TABLE_LIMIT = 8_000_000;
+// The roll bound grows with reachable states × hit deficit and optionally
+// a ticket count. Past this many entries (~24 MB) use a looser bound.
+const BOUND_TABLE_LIMIT = 12_000_000;
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
@@ -66,6 +74,9 @@ export function prepare(input) {
     .map((id) => BANNER_BY_ID[id])
     .filter((b) => b && budget[TICKET_INDEX[b.ticket]] > 0);
   const targets = new Set(input.targets || []);
+  const cur = banners.map((b) => TICKET_INDEX[b.ticket]);
+  for (let k = 0; k < budget.length; k++) if (!cur.includes(k)) budget[k] = 0;
+  const single = new Set(cur).size === 1;
   const T = budget[0] + budget[1] + budget[2];
   if (!banners.length || !T || !targets.size) return null;
 
@@ -77,9 +88,8 @@ export function prepare(input) {
   const reach = reachability(track, lastItem, banners.map(() => true));
   const { keyAt } = reach;
   const M = reach.deepest(T) + 1;
-  const Tcap = Math.min(T, (M >> 1) + 2); // more rolls than this can't fit in M
-  const cur = banners.map((b) => TICKET_INDEX[b.ticket]);
-  const bound = upperBound(track, M, Tcap, targets);
+  const wanted = (c) => targets.has(c.item) || (c.reroll && targets.has(c.reroll.item));
+  if (!track.cells.some((row, m) => m < M && row.some(wanted))) return null;
   // Filler draws on normal tickets should stay on this banner when possible.
   const base = banners.findIndex((b) => b.id === input.baseBannerId && b.ticket === "normal");
   // Which tickets the ranking saves first: lucky (+ lucky G) by default, or normal.
@@ -88,63 +98,148 @@ export function prepare(input) {
   const byOther = save === "normal" ? saveLucky : saveNormal;
   // Finished paths: by value, then the easier plan.
   const byRank = (a, b) => byValue(a, b) || byEase(a, b);
-  return { seed, lastItem, budget, banners, cur, targets, T, M, Tcap, bound, track, keyAt, base, save, byValue, byOther, byRank };
+  const keep = base >= 0 && cur.filter((k) => k === 0).length > 1 && Number.isInteger(input.keepBase)
+    ? clamp(input.keepBase, 0, 100) : 100;
+  return { seed, lastItem, budget, banners, cur, targets, T, M, reach, track, keyAt, base, save, byValue, byOther, byRank, keep, single };
 }
 
-// bound(m, r): most appearances reachable from state m with r more rolls,
-// relaxing ticket kinds and the last item (any banner, either result).
-function upperBound(track, M, Tcap, targets) {
-  // Every result possible at m, as flat [nextState, isTarget, ...] pairs.
-  const results = (m) => {
-    const out = [];
-    for (const c of track.cells[m]) {
-      out.push(m + 2, targets.has(c.item) ? 1 : 0);
-      if (c.reroll) out.push(m + 2 + c.reroll.extra, targets.has(c.reroll.item) ? 1 : 0);
-    }
-    return out;
-  };
-  const W = Tcap + 1;
-  if ((M + 1) * W <= BOUND_TABLE_LIMIT) {
-    const UB = new Int16Array((M + 1) * W);
-    for (let m = M - 1; m >= 0; m--) {
-      const res = results(m);
-      for (let r = 1; r <= Tcap; r++) {
-        let top = 0;
-        for (let k = 0; k < res.length; k += 2) {
-          const v = res[k + 1] + (res[k] < M ? UB[res[k] * W + r - 1] : 0);
-          if (v > top) top = v;
-        }
-        UB[m * W + r] = top;
+// Keep real dupe keys throughout. First find the maximum
+// hits from each state with unlimited rolls. A path tied with the quick
+// answer can give up at most (maximum at the start - floor) of those hits.
+// Track that small deficit instead of a whole column per hit or per ticket.
+function remainingRolls(P, floor, incumbent) {
+  const { M, reach, targets, track, T } = P;
+  const { width, rolls, slotOf } = reach;
+  const addr = new Int32Array(M * width);
+  let rows = 1;
+  for (let i = 0; i < addr.length; i++) {
+    if (rolls[i] >= 0 && rolls[i] < T) addr[i] = rows++;
+  }
+  const index = (m, last) => addr[m * width + slotOf(m, last)];
+  // Row zero represents a dead end, with no possible further hits.
+  const maximum = new Uint16Array(rows);
+  function visitEdges(visit) {
+    for (let i = addr.length - 1; i >= 0; i--) {
+      const row = addr[i];
+      if (!row) continue;
+      const m = Math.floor(i / width);
+      const slot = i % width;
+      const cells = track.cells[m];
+      const last = slot ? cells[slot - 1].item : "";
+      for (let j = 0; j < cells.length; j++) {
+        const o = outcome(cells[j], last);
+        if (m + o.advance < M) visit(row, index(m + o.advance, o.item), targets.has(o.item) ? 1 : 0, P.cur[j]);
       }
     }
-    return (m, r) => UB[m * W + r];
   }
-  // Huge inputs: unlimited rolls from m, capped by the rolls left (one item per
-  // roll). Looser, but linear in depth.
-  const inf = new Int32Array(M + 1);
-  for (let m = M - 1; m >= 0; m--) {
-    const res = results(m);
-    let top = 0;
-    for (let k = 0; k < res.length; k += 2) top = Math.max(top, res[k + 1] + (res[k] < M ? inf[res[k]] : 0));
-    inf[m] = top;
+  visitEdges((row, next, hit) => {
+    maximum[row] = Math.max(maximum[row], maximum[next] + hit);
+  });
+
+  const root = index(0, P.lastItem);
+  const W = maximum[root] - floor + 1;
+  if (W <= 0 || W * rows > BOUND_TABLE_LIMIT) {
+    // At least one roll per hit, even on huge mixed-ticket searches.
+    return { floor, limit: T, need: (m, last, h) => h <= maximum[index(m, last)] ? h : Infinity };
   }
-  return (m, r) => Math.min(r, inf[m]);
+  // Constrain one ticket kind if its extra dimension fits. Prefer a kind
+  // with few unused tickets in the quick answer, then the smaller budget.
+  // All other ticket kinds are pooled, so this stays a safe lower bound.
+  const counters = ["n", "l", "g"];
+  const spare = (k) => P.budget[k] - (incumbent?.[counters[k]] ?? 0);
+  let kind = -1;
+  if (!P.single) {
+    for (let k = 0; k < P.budget.length; k++) {
+      if (!P.budget[k] || (P.budget[k] + 1) * W * rows > BOUND_TABLE_LIMIT) continue;
+      if (kind < 0 || spare(k) < spare(kind) || (spare(k) === spare(kind) && P.budget[k] <= P.budget[kind])) kind = k;
+    }
+  }
+  const cap = kind < 0 ? 0 : P.budget[kind];
+  const counter = counters[kind];
+  const stride = W * (cap + 1);
+  // table[row, k, d] = fewest rolls for at least maximum[row] - d hits
+  // with at most k tickets of the constrained kind.
+  const table = new Uint16Array(rows * stride).fill(65535);
+  for (let row = 0; row < rows; row++) {
+    if (maximum[row] >= W) continue;
+    for (let i = row * stride; i < (row + 1) * stride; i += W) table.fill(0, i + maximum[row], i + W);
+  }
+  visitEdges((row, next, hit, ticket) => {
+    const lost = maximum[row] - maximum[next] - hit;
+    const cost = +(ticket === kind);
+    const end = Math.min(W, maximum[row]);
+    const there = next * stride - cost * W - lost;
+    for (let k = cost * W; k < stride; k += W) {
+      const here = row * stride + k;
+      for (let d = lost; d < end; d++) {
+        const needed = 1 + table[there + k + d];
+        if (needed < table[here + d]) table[here + d] = needed;
+      }
+    }
+  });
+  const need = (m, last, h, lab) => {
+    if (h <= 0) return 0;
+    const row = index(m, last);
+    const d = maximum[row] - h;
+    const remaining = cap ? cap - lab[counter] : 0;
+    return d < 0 ? Infinity : d >= W ? h : table[row * stride + remaining * W + d];
+  };
+  // With one ticket kind this bound gives the exact hit count and cost.
+  const start = { n: 0, l: 0, g: 0 };
+  let upper = floor;
+  while (need(0, P.lastItem, upper + 1, start) <= T) upper++;
+  if (P.single) return { floor: upper, limit: need(0, P.lastItem, upper, start), need };
+  return { floor, upper, limit: T, need };
 }
 
 // One forward sweep. beam > 0 keeps only that many partial paths per
 // (state, key) — fast, not guaranteed optimal. floor > 0 drops partial paths
 // whose upper bound can't reach `floor` appearances.
-export function sweep(P, { beam = 0, floor = 0, deadline = Infinity, maxLabels = Infinity, now = Date.now } = {}) {
-  const { M, T, Tcap, bound, budget, cur, targets, track, keyAt, base, byValue, byOther, byRank } = P;
+export function sweep(P, {
+  beam = 0, floor = 0, incumbent, deadline = Infinity, maxLabels = Infinity,
+  now = Date.now, bound = floor ? remainingRolls(P, floor, incumbent) : null,
+} = {}) {
+  const { M, T, budget, cur, targets, track, keyAt, base, byValue, byOther, byRank } = P;
+  if (bound) floor = Math.max(floor, bound.floor);
   const exactEase = beam === 0; // exact switch counting only in the exact sweep
   const G1 = budget[2] + 1;
   const buckets = new Array(M).fill(null);
   let ends = [];
   let created = 0;
   let completed = true;
+  const keepTies = exactEase && P.keep < 100;
+  let ties = 0;
+  let cutoff;
+  // A losing tie can still save many switches for a small reward loss.
+  // Keep the incoming edges on the representative instead of expanding
+  // every possible route. Never merge different ticket counts or scores.
+  function remember(a, b) {
+    if (!keepTies || a.s !== b.s || a.n !== b.n) return;
+    if (++ties > MAX_TIES) return;
+    // Neither label has been expanded yet. Link the discarded label
+    // directly to avoid an extra array at every branching state.
+    let tail = b;
+    while (tail.alt) tail = tail.alt;
+    tail.alt = a.alt;
+    a.alt = b;
+  }
 
+  const savingNormal = P.save === "normal";
+  const saved = (a) => savingNormal ? a.n : a.l + a.g;
+  const total = (a) => a.n + a.l + a.g;
+  const otherBudget = savingNormal ? budget[1] + budget[2] : budget[0];
   const insert = (m, key, lab) => {
-    if (floor > 0 && lab.s + bound(m, Math.min(T - lab.n - lab.l - lab.g, Tcap)) < floor) return;
+    if (bound && lab.s <= floor) {
+      const have = total(lab);
+      const least = have + bound.need(m, key, floor - lab.s, lab);
+      if (least > bound.limit) return;
+      // When we can at best tie on hits, the cost must still be competitive
+      // even if we could spend every ticket of the less valuable kind.
+      if (incumbent && !P.single && have + bound.need(m, key, floor - lab.s + 1, lab) > T) {
+        const keepCost = Math.max(saved(lab), least - otherBudget);
+        if (keepCost > saved(incumbent) || (keepCost === saved(incumbent) && least > total(incumbent))) return;
+      }
+    }
     let byKey = buckets[m];
     if (!byKey) buckets[m] = byKey = new Map();
     let byCell = byKey.get(key);
@@ -158,9 +253,17 @@ export function sweep(P, { beam = 0, floor = 0, deadline = Infinity, maxLabels =
     }
     // Same (lucky, lucky G) usage: keep the (appearances, normal) Pareto front,
     // and on exact ties the easiest plans (see covers).
-    for (const o of list) if (covers(o, lab, exactEase)) return;
+    for (const o of list) {
+      if (covers(o, lab, exactEase)) {
+        remember(o, lab);
+        return;
+      }
+    }
     let w = 0;
-    for (const o of list) if (!covers(lab, o, exactEase)) list[w++] = o;
+    for (const o of list) {
+      if (covers(lab, o, exactEase)) remember(lab, o);
+      else list[w++] = o;
+    }
     list.length = w;
     list.push(lab);
   };
@@ -178,13 +281,17 @@ export function sweep(P, { beam = 0, floor = 0, deadline = Infinity, maxLabels =
       for (const list of byCell.values()) for (const x of list) labs.push(x);
       if (beam && labs.length > beam) labs = pickBeam(labs, beam, byValue, byOther);
       for (const lab of labs) {
-        if ((++tick & 1023) === 0 && (created > maxLabels || now() > deadline)) {
+        if (created > maxLabels || ((++tick & 1023) === 0 && now() > deadline)) {
           completed = false;
           break sweepLoop;
         }
         if (lab.hit) {
           ends.push(lab);
-          if (ends.length > 6000) ends = ends.sort(byRank).slice(0, 1500);
+          if (ends.length > 6000) {
+            ends.sort(byRank);
+            if (!cutoff || byValue(ends[1500], cutoff) < 0) cutoff = ends[1500];
+            ends.length = 1500;
+          }
         }
         for (let j = 0; j < row.length; j++) {
           const c = cur[j];
@@ -200,13 +307,13 @@ export function sweep(P, { beam = 0, floor = 0, deadline = Infinity, maxLabels =
             g: lab.g + (c === 2 ? 1 : 0),
             nb: lab.nb + (c === 0 && j !== base ? 1 : 0),
             sg: lab.sg + (j !== lab.j ? 1 : 0),
-            prev: lab, m, j, rer: o.rerolled, hit,
+            prev: lab, m, j, rer: o.rerolled, hit, alt: null,
           });
         }
       }
     }
   }
-  return { ends, created, completed };
+  return { ends, created, completed, ties, cutoff };
 }
 
 // Half the beam by the ranking's ticket order, half by the opposite one, so the
@@ -277,36 +384,6 @@ function toPath(P, lab) {
     steps,
     end: { m: last.next, pos: positionLabel(last.next), seed: P.track.seeds[last.next], lastItem: last.item },
   };
-}
-
-// Re-simulate a path from scratch (independent of the search's bookkeeping):
-// every step must start where the previous one ended and give the same item.
-export function verifyPath(input, path) {
-  const errors = [];
-  let state = Number(input.seed) >>> 0;
-  let m = 0;
-  let last = input.lastItem || "";
-  const used = { normal: 0, lucky: 0, luckyG: 0 };
-  for (const [i, step] of path.steps.entries()) {
-    const banner = BANNER_BY_ID[step.banner];
-    if (!banner) return { ok: false, errors: [`step ${i + 1}: unknown banner ${step.banner}`] };
-    while (m < step.m) {
-      state = advance(state);
-      m++;
-    }
-    if (m !== step.m) return { ok: false, errors: [`step ${i + 1}: starts at ${step.pos}, path is at ${positionLabel(m)}`] };
-    const o = outcome(rollCell(state, banner), last);
-    if (o.item !== step.item || o.rerolled !== step.rerolled) errors.push(`step ${i + 1} (${step.pos}): got ${o.item}, path says ${step.item}`);
-    for (let k = 0; k < o.advance; k++) state = advance(state);
-    m += o.advance;
-    if (m !== step.next) errors.push(`step ${i + 1}: lands on ${positionLabel(m)}, path says ${positionLabel(step.next)}`);
-    last = o.item;
-    used[banner.ticket]++;
-  }
-  const t = input.tickets || {};
-  for (const k of Object.keys(used)) if (used[k] > (Number(t[k]) || 0)) errors.push(`uses ${used[k]} ${k} tickets, only ${t[k] || 0} available`);
-  if (path.end && (path.end.seed !== state || path.end.m !== m)) errors.push("end seed mismatch");
-  return { ok: errors.length === 0, errors };
 }
 
 function result(P, input, ends, exact, stats, verify = true) {
@@ -524,7 +601,7 @@ export function findPaths(input, options = {}) {
   const stats = (extra) => ({ topK, ms: Math.round(now() - t0), ...extra });
 
   const P = prepare(input);
-  if (!P || P.bound(0, P.Tcap) === 0) return { paths: [], exact: true, stats: stats({ labels: 0 }) };
+  if (!P) return { paths: [], exact: true, stats: stats({ labels: 0 }) };
   const deadline = t0 + timeBudgetMs;
   // Beam widths shrink for very deep searches so the first answer stays quick.
   const work = P.M * 3 * P.banners.length;
@@ -535,21 +612,97 @@ export function findPaths(input, options = {}) {
   let best = result(P, input, quick.ends, false, stats({ labels: quick.created, phase: "quick" }));
   onUpdate(best);
 
-  const wide = sweep(P, { beam: wideBeam, deadline, now });
-  const wideBest = result(P, input, wide.ends, false, stats({ labels: wide.created, phase: "wide" }));
-  if (wideBest.paths.length && (!best.paths.length || P.byRank(toLabel(wideBest.paths[0]), toLabel(best.paths[0])) < 0)) {
-    best = wideBest;
-    onUpdate(best);
+  // The remaining-roll bound can solve the primary objective directly
+  // for one ticket kind. Save the wider preview for mixed budgets.
+  const candidate = best.paths[0] && toLabel(best.paths[0]);
+  const bound = candidate && now() <= deadline ? remainingRolls(P, candidate.s, candidate) : undefined;
+  const expired = () => now() > deadline;
+  const split = bound && splitOptimum(P, bound, candidate.s, { maxLabels, expired });
+  let reduced = null;
+  if (split) {
+    // Include shorter stops on the best path as well as different sets of
+    // appearances from the preview. Only the top plan is proven optimal.
+    const ends = [];
+    for (let x = split.winner; x.prev; x = x.prev) if (x.hit) ends.push(x);
+    best = result(P, input, ends.concat(quick.ends), false, stats({ entries: split.entries, phase: "split" }));
+    if (P.keep < 100) {
+      onUpdate(best);
+      reduced = split.reduce(limitsFor(P, best.paths[0]));
+    }
+  } else if (!P.single && !expired()) {
+    // If the quick answer is close, first aim for the optimistic score.
+    // It's only a preview. The exact pass always uses an achieved score.
+    const preview = { beam: wideBeam, deadline, now, bound };
+    const goal = bound?.upper;
+    let wide;
+    if (goal > candidate?.s && goal - candidate.s <= 10) {
+      wide = sweep(P, { ...preview, floor: goal });
+    }
+    if (!wide || (now() <= deadline && !wide.ends.some((lab) => lab.s >= goal))) {
+      wide = sweep(P, { ...preview, floor: candidate?.s, incumbent: candidate });
+    }
+    const wideBest = result(P, input, wide.ends, false, stats({ labels: wide.created, phase: "wide" }));
+    if (wideBest.paths.length && (!best.paths.length || P.byRank(toLabel(wideBest.paths[0]), toLabel(best.paths[0])) < 0)) {
+      best = wideBest;
+      onUpdate(best);
+    }
   }
 
-  const floor = best.paths.length ? best.paths[0].appearances : 0;
-  const exact = sweep(P, { floor, deadline, maxLabels, now });
+  const incumbent = best.paths[0] && toLabel(best.paths[0]);
+  // Use the full sweep if a percentage plan couldn't attain the lower
+  // bound on switches with its separate cat and upgrade minimums.
+  const solvedDirectly = split && (P.keep === 100 || reduced);
+  const exact = solvedDirectly || expired()
+    ? { completed: false, created: 0 }
+    : sweep(P, { bound, floor: incumbent?.s, incumbent, deadline, maxLabels, now });
   // The clean-up runs once, on the answer shown last, and checks what it
   // returns (options.polish: false skips it).
   const polishing = options.polish !== false;
-  const found = exact.completed ? result(P, input, exact.ends, true, stats({}), !polishing) : best;
-  const paths = polishing ? cleanUp(P, input, found.paths) : found.paths;
-  return { paths, exact: exact.completed, stats: stats({ labels: exact.created, phase: exact.completed ? "exact" : "capped" }) };
+  // A capped sweep may already have improved on the preview.
+  if (!split && (exact.completed || exact.ends?.some((end) => !incumbent || P.byRank(end, incumbent) < 0))) {
+    best = result(P, input, exact.ends, exact.completed, stats({}), !polishing);
+  }
+  const paths = polishing ? cleanUp(P, input, best.paths) : best.paths;
+  const primary = !!split || exact.completed;
+  const adjusted = P.keep < 100 && paths.length ? adjustSwitches(P, input, paths, exact, primary, reduced, expired) : null;
+  const proven = primary && !adjusted?.capped;
+  return {
+    paths: adjusted?.paths ?? paths,
+    comparison: adjusted?.reference,
+    exact: proven,
+    stats: stats({ labels: exact.created, entries: split?.entries ?? 0, phase: proven ? "exact" : primary ? "switches" : "capped" }),
+  };
+}
+
+function adjustSwitches(P, input, paths, sweep, primary, reduced, expired) {
+  const best = paths[0];
+  const limits = limitsFor(P, best);
+  const label = toLabel(best);
+  const tied = (x) => P.byValue(x, label) === 0;
+  let solved = reduced;
+  if (primary && (best.ease.runs === 1 || limits.maxOff === best.ease.offBase)) {
+    // Zero switches, or rounding leaves no base draws to trade. The
+    // reference already minimizes switches at this draw count.
+    solved = { winner: null };
+  } else if (sweep.completed && sweep.ties <= MAX_TIES && (!sweep.cutoff || !tied(sweep.cutoff)) && !expired()) {
+    solved = fewestSwitches(P, sweep.ends.filter(tied), best, limits, expired);
+  }
+
+  const seen = new Set();
+  const out = [];
+  for (const [i, path] of paths.entries()) {
+    // Only the top plan is proven. Shorter alternatives can merge runs
+    // locally, relative to their own original rewards.
+    const next = i === 0 && solved
+      ? (solved.winner ? toPath(P, solved.winner) : best)
+      : mergeRuns(P, path, i === 0 ? limits : limitsFor(P, path));
+    const checked = next === path ? path : { ...next, verified: verifyPath(input, next).ok };
+    const signature = checked.steps.filter((s) => s.hit).map((s) => s.pos + "." + s.banner).join(",");
+    if (seen.has(signature)) continue;
+    seen.add(signature);
+    out.push(checked);
+  }
+  return { paths: out, reference: limits.reference, capped: !solved };
 }
 
 const toLabel = (p) => ({

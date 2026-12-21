@@ -1,7 +1,9 @@
 // What the tracker tab shows, derived from the saved state (pure functions).
 
-import { BANNERS, BANNER_BY_ID, ITEMS, UPGRADES_PER_RARE_TICKET, bannerItems } from "./engine/banners.js";
+import { BANNERS, bannerItems } from "./engine/banners.js";
 import { MAX_ROWS, buildTrack, cellReach, reachability } from "./engine/track.js";
+
+export { pathRewards, planRuns, ticketsLeft } from "./engine/plan.js";
 
 export function deriveTracker(st) {
   const banners = BANNERS.filter((b) => st.banners.includes(b.id));
@@ -66,28 +68,6 @@ export function ticketText(t) {
   return parts.length ? `${parts.join(" + ")} ticket${t.normal + t.lucky + t.luckyG === 1 ? "" : "s"}` : "no tickets";
 }
 
-// What a path's draws give besides the items you picked, by where they come
-// from: Normal / Normal+ (a cat is 2 NP on Normal+, 1 on Normal; every 5 base
-// upgrades are a Rare Ticket) and Lucky Ticket (a Li'l cat is 1 NP).
-export function pathRewards(steps) {
-  const normal = { cats: 0, np: 0, upgrades: 0, rareTickets: 0 };
-  const lucky = { cats: 0, np: 0 };
-  for (const s of steps) {
-    const banner = BANNER_BY_ID[s.banner];
-    if (!banner?.npPerCat) continue;
-    const kind = ITEMS[s.item]?.kind;
-    const from = banner.ticket === "normal" ? normal : lucky;
-    if (kind === "cat") {
-      from.cats++;
-      from.np += banner.npPerCat;
-    } else if (kind === "upgrade") {
-      normal.upgrades++;
-    }
-  }
-  normal.rareTickets = Math.floor(normal.upgrades / UPGRADES_PER_RARE_TICKET);
-  return { normal, lucky };
-}
-
 // The banner filler draws on normal tickets should use: none for "any" (just
 // the fewest switches), else the one you picked if it's selected, else Normal+,
 // else Normal, else the first normal-ticket banner.
@@ -96,34 +76,6 @@ export function baseBannerId(st) {
   const normal = BANNERS.filter((b) => b.ticket === "normal" && st.banners.includes(b.id)).map((b) => b.id);
   if (normal.includes(st.base)) return st.base;
   return ["np", "n"].find((id) => normal.includes(id)) ?? normal[0] ?? "";
-}
-
-// The short plan: consecutive draws on the same banner as one run, e.g.
-// "Normal+ ×10 → Lucky Ticket ×1 → Normal+ ×9 → Catseye ×1". Each run keeps
-// its first/last step and the wanted items it collects.
-export function planRuns(steps) {
-  const runs = [];
-  for (const s of steps) {
-    const run = runs[runs.length - 1];
-    if (run && run.banner === s.banner) {
-      run.count++;
-      run.to = s;
-    } else {
-      runs.push({ banner: s.banner, ticket: s.ticket, count: 1, from: s, to: s, hits: [] });
-    }
-    if (s.hit) runs[runs.length - 1].hits.push(s);
-  }
-  return runs;
-}
-
-// The tickets you have left after each run of the plan, counting down from
-// `tickets` ({ normal, lucky, luckyG }).
-export function ticketsLeft(runs, tickets) {
-  const left = { normal: tickets.normal || 0, lucky: tickets.lucky || 0, luckyG: tickets.luckyG || 0 };
-  return runs.map((r) => {
-    left[r.ticket] -= r.count;
-    return { ...left };
-  });
 }
 
 // Group a path's steps for display: plain rolls on the same banner collapse

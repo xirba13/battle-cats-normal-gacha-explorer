@@ -1,14 +1,13 @@
-// The page link is the save file (same idea as the rare-gacha explorer): seed,
-// last item, tickets, banners, wanted items and the open tab live in the URL
-// hash, so bookmarking or sharing the link keeps everything. Nothing is stored
-// anywhere else. Ids are [a-z0-9-] so the hash stays readable, e.g.
-//   #s=2718281828&last=cat-energy&t=30.10.0&b=np,ce,lt&base=np&i=dark-catseye
+// The URL hash stores only inputs. The route and completed steps stay in
+// local storage and tab history (see savedPlan.js).
+//   #s=2718281828&last=cat-energy&t=30.10.0&b=np,ce,lt&base=np&keep=95&i=dark-catseye
 
 import { BANNERS, BANNER_BY_ID, ITEMS, TICKET_KEYS } from "./engine/banners.js";
 
 export const DEPTHS = ["auto", 50, 100, 200, 500, 999];
 export const TABS = ["tracker", "help"];
 export const MAX_TICKETS = 9999; // per ticket kind
+export const KEEP_LEVELS = [100, 95, 90, 75, 0];
 
 export function emptyState() {
   return {
@@ -17,6 +16,7 @@ export function emptyState() {
     tickets: { normal: 0, lucky: 0, luckyG: 0 },
     banners: [],
     base: "", // banner for filler draws on normal tickets ("" = default, "any" = fewest switches)
+    keep: 95, // minimum percentage of the reference base draws and rewards
     save: "lucky", // tickets plans save first: "lucky" (and lucky G) or "normal"
     items: [],
     depth: "auto",
@@ -27,6 +27,10 @@ export function emptyState() {
 const list = (s) => [...new Set((s || "").split(",").filter(Boolean))];
 const known = (table, id) => Object.hasOwn(table, id); // own keys only, never Object.prototype's
 const bannerOrder = (ids) => BANNERS.map((b) => b.id).filter((id) => ids.includes(id));
+
+// Old saved multi-banner plans maximized base draws. Preserve them while
+// starting new setups on Balanced. Explicit selections always round-trip.
+const defaultKeep = (st) => st.banners.filter((id) => BANNER_BY_ID[id].ticket === "normal").length > 1 ? 100 : 95;
 
 // Normal and Normal+ can't both be picked (user decision): ticking one unticks
 // the other, and a link with both keeps Normal+.
@@ -58,6 +62,7 @@ export function parseHash(hash) {
   if (st.banners.includes("np")) st.banners = st.banners.filter((id) => id !== "n"); // see toggleBanner
   const base = p.get("base") || "";
   if (base === "any" || (known(BANNER_BY_ID, base) && BANNER_BY_ID[base].ticket === "normal")) st.base = base;
+  st.keep = KEEP_LEVELS.find((v) => String(v) === p.get("keep")) ?? defaultKeep(st);
   if (p.get("save") === "normal") st.save = "normal";
   st.items = list(p.get("i")).filter((id) => known(ITEMS, id));
   const d = Number(p.get("d"));
@@ -74,6 +79,7 @@ export function buildHash(st) {
   parts.push(`t=${TICKET_KEYS.map((k) => st.tickets[k] || 0).join(".")}`);
   if (st.banners.length) parts.push(`b=${bannerOrder(st.banners).join(",")}`);
   if (st.base) parts.push(`base=${st.base}`);
+  if (st.keep !== defaultKeep(st)) parts.push(`keep=${st.keep}`);
   if (st.save === "normal") parts.push("save=normal");
   if (st.items.length) parts.push(`i=${st.items.join(",")}`);
   if (st.depth !== "auto") parts.push(`d=${st.depth}`);

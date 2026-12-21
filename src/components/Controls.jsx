@@ -15,9 +15,10 @@ const LAST_ITEM_GROUPS = (() => {
 })();
 
 export default function Controls({ st, update }) {
-  // Keep the typed text separate so a half-typed seed isn't rejected mid-typing.
+  // Keep an invalid edit visible for correction while clearing its old plan.
   const [seedText, setSeedText] = useState(st.seed);
-  useEffect(() => setSeedText(st.seed), [st.seed]);
+  const invalidSeed = !!seedText && !parseSeed(seedText);
+  useEffect(() => setSeedText((text) => parseSeed(text) === st.seed ? text : st.seed), [st.seed]);
 
   return (
     <div className="controls">
@@ -26,14 +27,17 @@ export default function Controls({ st, update }) {
         <input
           inputMode="numeric"
           value={seedText}
+          aria-invalid={invalidSeed}
+          aria-describedby={invalidSeed ? "seed-error" : undefined}
           placeholder="e.g. 2718281828"
           onChange={(e) => {
             const text = e.target.value.replace(/\D/g, "");
             setSeedText(text);
             const seed = parseSeed(text);
-            if (seed || text === "") update({ seed });
+            if (seed !== st.seed) update({ seed });
           }}
         />
+        {invalidSeed && <span role="alert" id="seed-error">Enter 0 to 4294967295.</span>}
       </label>
       <label className="field last">
         <span>Last item you rolled</span>

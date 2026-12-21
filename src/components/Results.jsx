@@ -1,7 +1,8 @@
-import React, { useState } from "react";
-import { BANNER_BY_ID, TICKETS, UPGRADES_PER_RARE_TICKET, itemName } from "../engine/banners.js";
+import React, { useLayoutEffect, useRef, useState } from "react";
+import { BANNER_BY_ID, TICKETS, TICKET_KEYS, UPGRADES_PER_RARE_TICKET, itemName } from "../engine/banners.js";
 import { positionLabel } from "../engine/track.js";
-import { groupSteps, pathRewards, planRuns, ticketText, ticketsLeft } from "../derive.js";
+import { baseBannerId, groupSteps, pathRewards, planRuns, ticketText, ticketsLeft } from "../derive.js";
+import { PlanStyle } from "./Pickers.jsx";
 
 // "Dark Catseye ×3: 13A · 56B · 105AR" — green = this path gets it, struck =
 // this path passes it without taking it.
@@ -64,33 +65,138 @@ function AppearanceRow({ item, list, banners, got, end, onJump }) {
   );
 }
 
-export function PathList({ search, banners, tickets, pathIndex, setPathIndex, onFollow, ampuriUrl }) {
-  const { status, result, error } = search;
-  if (status === "error") return <p className="error">Search failed: {error}</p>;
-  if (!result) return <p className="muted">{status === "searching" ? "Searching…" : ""}</p>;
-  const { paths, exact, stats } = result;
-  const note = status === "searching"
-    ? "Quick answer — still looking for better paths…"
-    : exact
-      ? `Best paths (proven optimal, ${stats.ms} ms).`
-      : `Best paths found in ${(stats.ms / 1000).toFixed(1)} s. The search hit its limit, so a better path might exist.`;
-  if (!paths.length) return <p className="muted">No path reaches any of your items with these tickets.</p>;
+function TicketUse({ st, path, base }) {
+  const counts = new Map();
+  for (const { banner } of path.steps) counts.set(banner, (counts.get(banner) ?? 0) + 1);
+  const selected = st.banners.map((id) => BANNER_BY_ID[id]);
+  return (
+    <table className="ticket-use" aria-label="Ticket use for the top plan">
+      <thead><tr><th scope="col">Tickets</th><th scope="col">Draws by banner</th><th scope="col">Left</th></tr></thead>
+      <tbody>
+        {TICKET_KEYS.map((kind) => {
+          const group = selected.filter((b) => b.ticket === kind);
+          if (!group.length || !st.tickets[kind]) return null;
+          return (
+            <tr key={kind}>
+              <th scope="row">{TICKETS[kind].short}</th>
+              <td>
+                {group.map((b) => (
+                  <span key={b.id} className={b === base ? "base-count" : ""}>{counts.get(b.id) ?? 0} {b.name}</span>
+                ))}
+              </td>
+              <td>{st.tickets[kind] - path.tickets[kind]}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Comparison({ st, update, reference, path, capped }) {
+  const base = BANNER_BY_ID[baseBannerId(st)];
+  if (!base) return null;
+  const { normal } = pathRewards(path.steps);
+  const switches = path.ease.runs - 1;
+  const saved = reference ? reference.switches - switches : 0;
+  const allNormal = path.tickets.normal === st.tickets.normal;
+  const mixed = path.tickets.normal > 0 && path.tickets.lucky + path.tickets.luckyG > 0;
+  return (
+    <div className="comparison">
+      <div className="compare-controls">
+        <PlanStyle st={st} update={update} label="Compare plans" />
+        {!reference && mixed && st.save === "lucky" && allNormal && (
+          <span className="small order-hint">
+            {st.tickets.normal === 1 ? "Your one normal ticket is used." : `All ${st.tickets.normal} normal tickets are used.`} Spending one earlier leaves one fewer for later.
+            When {base.name} totals tie, fewer switches win.
+          </span>
+        )}
+        {reference && (
+          <span>
+            <strong>{saved ? `${saved} fewer switch${saved === 1 ? "" : "es"}` : "Same switch count"}</strong>
+            <span className="small"> · Same item count and total tickets</span>
+          </span>
+        )}
+      </div>
+      {!reference ? <TicketUse st={st} path={path} base={base} /> : (
+        <table aria-label={`Top plan compared with prioritizing ${base.name}`}>
+          <thead>
+            <tr>
+              <th scope="col">Plan</th><th scope="col">Switches</th><th scope="col">{base.name} draws</th>
+              {!!base.npPerCat && <><th scope="col">NP</th><th scope="col">Rare Tickets</th></>}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">{capped ? "Base first" : "Max draws"}</th>
+              <td>{reference.switches}</td><td>{reference.draws}</td>
+              {!!base.npPerCat && <><td>{reference.np}</td><td>{reference.rareTickets}</td></>}
+            </tr>
+            <tr>
+              <th scope="row">Top plan</th>
+              <td>{switches}</td><td>{path.tickets.normal - path.ease.offBase}</td>
+              {!!base.npPerCat && <><td>{normal.np}</td><td>{normal.rareTickets}</td></>}
+            </tr>
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+export function PathList({ search, remaining, st, update, banners, planOptions, pathIndex, setPathIndex, onFollow, ampuriUrl }) {
+  const [expandedKey, setExpandedKey] = useState(null);
+  const { status, error } = search;
+  const result = remaining ? { paths: [remaining] } : search.result;
+  if (!remaining && status === "error") return <p className="error">Search failed: {error}</p>;
+  if (!result) return <p className="muted">Searching…</p>;
+  const { paths, exact, stats, comparison } = result;
+  const pending = !remaining && status === "searching";
+  if (!paths.length) {
+    if (pending) return <p className="muted">Searching…</p>;
+    return <p className="muted">{exact
+      ? "No path found for your items with these tickets."
+      : "Search limit reached before finding a plan. Try fewer banners or a smaller ticket budget."}</p>;
+  }
+  let note;
+  if (pending) note = "Preview only. Still searching for better paths…";
+  else if (exact) note = `Top plan proven optimal in ${stats.ms} ms.`;
+  else if (stats?.phase === "switches") note = "Item count and ticket cost proven optimal. A plan with fewer switches may exist.";
+  else if (!remaining) note = `Best plan found in ${(stats.ms / 1000).toFixed(1)} s. The search hit its limit, so a better plan may exist.`;
+  const compare = !remaining && !pending && planOptions.tickets.normal > 0 && banners.filter((b) => b.ticket === "normal").length > 1;
+  const expanded = expandedKey === search.key;
   return (
     <div className="paths">
-      <p className={`muted small ${status === "searching" ? "pulse" : ""}`}>{note}</p>
-      {paths.map((p, i) => (
+      {compare && <Comparison st={st} update={update} reference={comparison} path={paths[0]} capped={stats.phase === "capped"} />}
+      {note && <p className={`muted small ${pending ? "pulse" : ""}`}>{note}</p>}
+      {(expanded ? paths : paths.slice(0, 1)).map((p, i) => (
         <PathCard
           key={i}
           path={p}
           rank={i + 1}
-          selected={i === pathIndex}
+          selected={!!remaining || i === pathIndex}
           onSelect={() => setPathIndex(i)}
-          onFollow={() => onFollow(p)}
+          onFollow={(through) => onFollow(p, through)}
+          canFollow={p.verified && !pending}
+          continuing={!!remaining}
+          carried={remaining ? st.progress.carry : 0}
+          planOptions={planOptions}
           ampuriUrl={ampuriUrl}
           banners={banners}
-          tickets={tickets}
         />
       ))}
+      {!pending && paths.length > 1 && (
+        <button
+          className="more-paths"
+          aria-expanded={expanded}
+          onClick={() => {
+            if (expanded) setPathIndex(0);
+            setExpandedKey(expanded ? null : search.key);
+          }}
+        >
+          {expanded ? "Show only the top plan" : `Show ${plural(paths.length - 1, "alternative path")}`}
+        </button>
+      )}
     </div>
   );
 }
@@ -101,52 +207,121 @@ export function PathList({ search, banners, tickets, pathIndex, setPathIndex, on
 // kind you'll have left after it.
 const SHOW_RUNS = 12;
 
-function Plan({ path, tickets }) {
-  const runs = planRuns(path.steps);
+export function Plan({ path, completed, tickets, onFollow, canFollow, showLeft, setShowLeft }) {
+  const next = completed.length;
+  const done = completed.at(-1)?.through ?? 0;
+  const runs = completed.concat(path ? planRuns(path.steps) : []);
   const [all, setAll] = useState(false);
-  const [showLeft, setShowLeft] = useState(false);
-  const shown = all ? runs : runs.slice(0, SHOW_RUNS);
+  const [scrollable, setScrollable] = useState(false);
+  const shown = all ? runs : runs.slice(0, next + SHOW_RUNS);
   const range = (r) => (r.count > 1 ? `${r.from.pos}–${r.to.pos}` : r.from.pos);
-  const left = showLeft ? ticketsLeft(runs, tickets) : null;
+  const left = showLeft ? ticketsLeft(runs, tickets, next) : null;
+  const listRef = useRef(null);
+  const currentRef = useRef(null);
+
+  // Keep the next step near the middle of a long list. Only scroll this
+  // list, so the seed, progress and Undo controls stay in view.
+  const locateStep = () => {
+    const list = listRef.current;
+    const step = currentRef.current;
+    if (list && step) list.scrollTop = step.offsetTop - (list.clientHeight - step.offsetHeight) / 2;
+  };
+  useLayoutEffect(() => {
+    if (!next) return;
+    const list = listRef.current;
+    const align = () => {
+      locateStep();
+      setScrollable(list.scrollHeight > list.clientHeight);
+    };
+    align();
+    window.addEventListener("resize", align);
+    return () => window.removeEventListener("resize", align);
+  }, [next, showLeft]);
+
+  // Expanding the future steps should leave the reader where they were.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (next) setScrollable(list.scrollHeight > list.clientHeight);
+  }, [all, next]);
+
   return (
-    <div className="plan">
+    <div className={`plan${next ? " tracking" : ""}`}>
       <div className="plan-head">
-        <span className="plan-label">Plan <span className="plan-hint">— roll in this order</span></span>
+        <span className="plan-label">
+          {!path ? "Completed steps" : next ? `Step ${next + 1} of ${runs.length}` : "Roll in order"}
+          <span className="plan-hint">
+            {!next ? " · Click the last step you finished. Earlier steps count too."
+              : path ? " · Checked steps show original positions. Upcoming steps use the updated track."
+              : " · Positions on the original track"}
+          </span>
+        </span>
+        {next > 0 && path && scrollable && (
+          <button type="button" className="small link" onClick={(event) => {
+            event.stopPropagation();
+            locateStep();
+            currentRef.current?.focus({ preventScroll: true });
+          }}>Jump to next step</button>
+        )}
         <label className="plan-toggle" onClick={(e) => e.stopPropagation()}>
           <input type="checkbox" checked={showLeft} onChange={(e) => setShowLeft(e.target.checked)} />
           Tickets left after each step
         </label>
       </div>
-      {shown.map((r, i) => (
-        <React.Fragment key={i}>
-          {i > 0 && <span className="plan-arrow" aria-hidden="true">→</span>}
-          <span
-            className={`run t-${r.ticket}`}
-            title={`${r.count} draw${r.count === 1 ? "" : "s"} on ${BANNER_BY_ID[r.banner].name} with ${TICKETS[r.ticket].label.toLowerCase()}, ${range(r)}`}
+      <div className="plan-runs" ref={listRef} role="group" aria-label="Plan steps">
+        {shown.map((r, i) => {
+          const checked = i < next;
+          const current = i === next;
+          const name = BANNER_BY_ID[r.banner].name;
+          const total = checked ? r.through : done + r.through;
+          const balance = left && `${left[i][r.ticket]} ${TICKETS[r.ticket].short} left`;
+          const label = `${checked ? "Completed" : "Mark through"} step ${i + 1}, ${r.count}× ${name}, ${plural(total, "draw")} total`;
+          return (
+            <React.Fragment key={i}>
+              {i > 0 && <span className="plan-arrow" aria-hidden="true">→</span>}
+              <button
+                type="button"
+                ref={current || (!path && i === next - 1) ? currentRef : null}
+                className={`run t-${r.ticket} banner-${r.banner}${checked ? " done-run" : current ? " next-run" : ""}`}
+                disabled={checked || !canFollow}
+                aria-current={current ? "step" : undefined}
+                aria-label={balance ? `${label}, ${balance}` : label}
+                title={checked
+                  ? `${range(r)} on the original track · Completed. Last item was ${itemName(r.to.item)}.`
+                  : `${range(r)} · Record ${plural(r.through, done ? "additional draw" : "draw")} through step ${i + 1}. Last item will be ${itemName(r.to.item)}.`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (!checked && event.detail <= 1) onFollow(r.through);
+                }}
+              >
+                <span className="run-index">{checked ? `✓ ${i + 1}` : current ? `Next · ${i + 1}` : i + 1}</span>
+                <span className="run-banner"><b>{r.count}×</b> {name}</span>
+                {r.hits.length > 0 && (
+                  <span className="run-hits">
+                    🎯 {r.hits.length <= 2
+                      ? r.hits.map((h) => `${itemName(h.item)} (${h.pos})`).join(", ")
+                      : `${r.hits.length} items`}
+                  </span>
+                )}
+                {balance && <span className="run-left">{balance}</span>}
+              </button>
+            </React.Fragment>
+          );
+        })}
+        {runs.length > next + SHOW_RUNS && (
+          <button
+            type="button"
+            className="small link"
+            aria-expanded={all}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (all && next) locateStep();
+              setAll((v) => !v);
+            }}
           >
-            <b>{r.count}×</b> {BANNER_BY_ID[r.banner].name}
-            {r.hits.length > 0 && (
-              <span className="run-hits">
-                🎯 {r.hits.length <= 2
-                  ? r.hits.map((h) => `${itemName(h.item)} (${h.pos})`).join(", ")
-                  : `${r.hits.length} items`}
-              </span>
-            )}
-            {left && <span className="run-left">{left[i][r.ticket]} {TICKETS[r.ticket].short} left</span>}
-          </span>
-        </React.Fragment>
-      ))}
-      {runs.length > SHOW_RUNS && (
-        <button
-          className="small link"
-          onClick={(e) => {
-            e.stopPropagation();
-            setAll((v) => !v);
-          }}
-        >
-          {all ? "show fewer" : `+${runs.length - SHOW_RUNS} more`}
-        </button>
-      )}
+            {all ? "show fewer" : `+${runs.length - next - SHOW_RUNS} more`}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -155,11 +330,11 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // What the path's draws give on top of your items, for each selected banner
 // that gives something: "Normal+: +228 NP · 24 Rare Tickets", "Lucky Ticket: +37 NP".
-function Rewards({ steps, banners }) {
-  const { normal, lucky } = pathRewards(steps);
+function Rewards({ steps, banners, carried }) {
+  const { normal, lucky } = pathRewards(steps, carried);
   const normalBanner = banners.find((b) => b.ticket === "normal" && b.npPerCat); // Normal or Normal+, never both
   const luckyBanner = banners.find((b) => b.ticket === "lucky" && b.npPerCat);
-  const left = normal.upgrades % UPGRADES_PER_RARE_TICKET;
+  const left = (normal.upgrades + carried) % UPGRADES_PER_RARE_TICKET;
   return (
     <>
       {normalBanner && (
@@ -167,7 +342,7 @@ function Rewards({ steps, banners }) {
           className="rewards"
           title={
             `From the ${normalBanner.name} draws: ${plural(normal.cats, "cat")} (${normalBanner.npPerCat} NP each) and ` +
-            `${plural(normal.upgrades, "base upgrade")} (every ${UPGRADES_PER_RARE_TICKET} give a Rare Ticket` +
+            `${plural(normal.upgrades, "base upgrade")}${carried ? ` plus ${carried} carried over` : ""} (every ${UPGRADES_PER_RARE_TICKET} give a Rare Ticket` +
             `${left ? `; the last ${left} ${left === 1 ? "counts" : "count"} toward the next one` : ""}).`
           }
         >
@@ -183,7 +358,10 @@ function Rewards({ steps, banners }) {
   );
 }
 
-function PathCard({ path, rank, selected, onSelect, onFollow, ampuriUrl, banners, tickets }) {
+function PathCard({
+  path, rank, selected, onSelect, onFollow, canFollow, continuing, carried,
+  planOptions, ampuriUrl, banners,
+}) {
   const hits = path.steps.filter((s) => s.hit);
   // Steps render only when opened, and long hit lists start collapsed: long
   // paths × 10 cards is a lot of DOM.
@@ -193,24 +371,28 @@ function PathCard({ path, rank, selected, onSelect, onFollow, ampuriUrl, banners
   return (
     <div className={`path ${selected ? "selected" : ""}`} onClick={onSelect}>
       <div className="path-head">
-        <span className="rank">#{rank}</span>
+        <span className="rank">{continuing ? "Still to roll" : `#${rank}`}</span>
         <span className="got">🎯 {path.appearances} appearance{path.appearances === 1 ? "" : "s"}</span>
         <span className="cost">{ticketText(path.tickets)}</span>
-        <Rewards steps={path.steps} banners={banners} />
+        <span className="switch-count">
+          {continuing ? `${plural(path.ease.runs, "step")} left` : `${path.ease.runs - 1} switch${path.ease.runs === 2 ? "" : "es"}`}
+        </span>
+        <Rewards steps={path.steps} banners={banners} carried={carried} />
         {!path.verified && <span className="unverified">⚠ failed its re-check — don't follow</span>}
         <span className="spacer" />
-        {selected ? <span className="on-table">shown on the table ↓</span> : <button className="small" onClick={onSelect}>Show on table</button>}
+        {!continuing && (selected ? <span className="on-table">shown on the table ↓</span> : <button className="small" onClick={onSelect}>Show on table</button>)}
         <button
           className="primary small"
+          disabled={!canFollow}
           onClick={(e) => {
             e.stopPropagation();
             onFollow();
           }}
         >
-          I followed this path
+          {continuing ? "I finished the plan" : "I followed this path"}
         </button>
       </div>
-      <Plan path={path} tickets={tickets} />
+      <Plan {...planOptions} path={path} onFollow={onFollow} canFollow={canFollow} />
       <div className="path-hits">
         {shownHits.map((s) => (
           <span key={`${s.m}.${s.banner}`} className="hit">
