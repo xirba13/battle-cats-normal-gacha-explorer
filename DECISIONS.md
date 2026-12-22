@@ -69,185 +69,82 @@ were taken from the rare explorer. The two may be merged later under one design.
 
 ## Search
 
-- **Ranking (user decision):** most appearances (each copy counts), then the
-  fewest tickets of the kind you save first, then of the other kind. Paths end
-  at their last wanted item. Each banner spends only its own ticket kind.
-- **Save first: lucky tickets by default (user decision, 2026-10-08).** At first
-  the ranking saved normal tickets, so plans used lucky tickets as filler. A
-  player asked why 10 lucky tickets went before any Normal+ draw: they want
-  Normal+ pulls (NP, Rare Tickets). The default now saves lucky + lucky G
-  combined, minimizing total Lucky spend across the plan. The order of
-  individual draws can vary. `save=normal` in the link (the "Save
-  first" setting) brings back the old order. E.g. seed 2718281828, Normal+ /
-  Catseye / Lucky Ticket, 10 normal + 10 lucky, Dark Catseye: saving lucky
-  uses 10 normal + 0 lucky, saving normal 1 normal + 10 lucky, same 11B. Only
-  the ranking order changes: the exact sweep keeps the full Pareto front over
-  appearances and all three ticket counts, and the beam passes already keep
-  half their partial paths by each order.
-- **Original base-first ranking (still available).** Remaining ties go to the most normal-ticket
-  draws on the base banner (the user picks it; default Normal+), then the fewest
-  runs of same-banner draws. "Any" drops the base, leaving the fewest switches.
-  Both orders were compared on 8 seeds × 4 banner setups: base-first put 184
-  normal draws off Normal+ against 480, but needed 246 runs against 100 (e.g.
-  `N+×3 CE×3 N+×8 CE×1 LT×1 N+×1 CE×2 N+×1 CE×1` vs `CE×15 LT×1 CE×5`). The
-  user's own example kept filler on Normal+, so base-first was the default and
-  "Any" was the other choice. Exactness needs one rule: a draw only starts a new
-  run if it changes banner, so two partial paths ending on different banners
-  are compared with a one-run margin (`covers`) — the search still matches the
-  brute force on every tie. Beam passes pick partial paths by items/tickets
-  alone and skip that margin: letting ease steer them cost items (9,999×3 fell
-  from 6,213 to 5,098; 200/50/50 from 64 to 63).
-- **Exact sweep.** Seed positions only move forward, so it's a DAG: sweep states
-  in order keeping, per (state, last-item key), the partial paths not beaten on
-  every count. Only the last item matters, and only when it equals a reroll-tier
-  canonical item at the next state — so each state has ≤ 1 + banners keys.
-  Partial paths are bucketed by (lucky, lucky G) usage so inserts stay cheap.
-- **Why anytime.** With all three ticket kinds, every split of rolls between
-  normal/lucky/lucky G is a different, incomparable partial path, so the exact
-  frontier can be huge (a naive version didn't finish in 10 minutes at
-  200/50/50). A quick search keeps up to 48 candidates per state and dupe
-  key, split between the two ticket priorities. With multiple ticket kinds
-  a second pass keeps up to 600. The exact sweep uses the best score so
-  far as a floor and a lower bound on remaining rolls, capped at 3 s / 1.5M
-  partial paths. Results say "proven optimal" only when the exact sweep
-  and any required switch optimization both finish.
-- **Depth.** Each ticket kind accepts up to 9,999. The search covers every
-  position the tickets can reach: it builds the track for the worst case (5 seed
-  states per roll), runs the reachability, and cuts at the deepest reachable
-  state. 9,999 of every kind reaches ~36,000 rows, under the 40,000-row safety
-  cap (`MAX_ROWS`). The remaining-roll table grows with reachable states ×
-  (maximum hits with unlimited rolls − best known hits + 1). It can also
-  track how many tickets of one kind remain when that fits the same 12M
-  entries (~24 MB). If even the smallest table exceeds this size, the
-  search uses an unlimited-roll bound with linear storage. Beam widths
-  shrink (down to 2) for very deep inputs so the first answer stays quick.
-- **Earlier measurements before switch planning (Ryzen 7 2700X, `node scripts/bench.mjs`, seed 3141592653, base
-  Normal+ where picked):** Catseye+Lucky 30/10: 14 ms; 4 banners 100/30: 90 ms;
-  200 normal/50 lucky: 0.22 s; all five 50/15/15: 0.20 s; Catseye only, 1500
-  normal: 65 ms — all proven optimal. All five 100/30/30 and 200/50/50: capped
-  at ~0.7–1 s; 4 banners 1500/300: first answer 0.36 s, capped at ~2.8 s; 9,999
-  of every kind: first answer 0.64 s, capped at ~3.4 s, plus ~0.4 s of
-  clean-up. ("All five" = every banner you can pick together, Normal+ standing
-  in for Normal.) Earlier,
-  with all six banners: the plan tie-breaks changed no item or ticket count,
-  uncapped runs on the earlier seed confirmed the capped 100/30/30 and
-  200/50/50 answers were the true optima, and 200/50/50 completed within a
-  64 MB JS heap.
-- **Clean-up after the search (user feedback).** A player with ~9,999 normal
-  + ~1,700 lucky tickets saw lucky tickets spent in one block and many Catseye
-  draws that weren't Dark Catseyes ("detours"), and wanted more Normal+ pulls
-  (NP, Rare Tickets). Findings: over half the detours are deliberate dupe
-  rerolls that switch track; in proven-optimal paths none can be swapped; but
-  at that size the search is always capped, and ~10% of the detours could be
-  a Lucky Ticket draw, with an earlier lucky draw moving to Normal+ (same
-  items and tickets). So the final paths get a clean-up (`polish`): it moves
-  single draws to another banner when every other draw stays identical (same
-  landing, and the next draw rolls the same item), and keeps a change only if
-  the path gets strictly better by the ranking. Moves: one draw (a detour onto
-  the base banner, a draw onto the ticket kind you're not saving while it has
-  tickets left, a swap that saves a switch), or a pair that trades ticket kinds (a
-  detour becomes a lucky draw, a lucky draw elsewhere goes to the base). Pair
-  candidates sit in buckets by their [off base, switches] change, so finding
-  the best pair never rescans the path. At ~9,999 / 1,700 it removed 174 of
-  1,736 detours: +184 NP and +16 Rare Tickets, ~6% more switches (fewer
-  off-base draws rank above fewer switches), ~0.15 s for 10 paths; ~0.4 s at
-  9,999 of every kind (10 paths of 30,000 draws). On proven-optimal paths it
-  changes nothing. A priority order of banners instead of the base banner was
-  considered: with the same ticket totals, "most Normal+ pulls" is exactly the
-  base-banner tie-break, and each lucky banner is the only one for its ticket
-  kind, so an order would only add Catfruit-vs-Catseye preferences.
-- **Safety nets:** every returned path is re-simulated from scratch
-  (`verifyPath`); tests compare the search with a brute force over every roll
-  sequence for small budgets (6 seeds × 8 banner/ticket mixes × 3 last items × both "Save first" orders).
+### What the player optimizes
 
-### Reducing banner switches (2026-12-20)
+The default base is Normal+, then Normal, then the first enabled normal-ticket
+banner. An explicit choice wins while it is still enabled. Only ticket kinds
+with usable banners count. For a total budget T, maximizing base draws limits
+the starting position of a target to rows 1 through T on both tracks. It does
+not change any roll or truncate the landing seed. The full-range preference,
+**Fewer total tickets**, allows all reachable positions. A single banner
+always follows its one real sequence.
 
-- **Two priorities were getting conflated.** Always maximizing base draws
-  can cause two switches just to fit in one Normal+ draw. Dropping the base
-  can spend hundreds of normal tickets on Catseye. New setups use Balanced
-  (95%). Multi-banner links without `keep` retain the old behavior.
-  `keep=90` and `keep=75` offer larger tradeoffs. `keep=0` minimizes switches
-  with the selected base as a tie-break. `base=any` still ignores the base.
-- **Reference and limits.** First maximize hits, save the preferred tickets,
-  save the others, maximize base draws, then minimize switches. Use this
-  reference to set independent lower bounds on base draws, base cats and
-  whole Rare Tickets, rounding each up. Every Normal or Normal+ draw gives
-  either a cat or an upgrade. Keeping 42 Rare Tickets requires at least
-  210 upgrades, even if the plan has more NP than the reference. Catfruit
-  and Catseye bases use just a draw minimum. The comparison covers the top
-  plan and only rewards from its base banner.
-- **Exact search.** The roll bound keeps the real dupe key and computes the
-  fewest additional rolls needed to reach or beat the best known hit count.
-  For each state, it stores how many rolls are needed to get within a
-  given number of hits of the maximum from there. With one ticket kind
-  this determines the optimal score and cost before the forward sweep.
-  Mixed budgets can keep one scarce ticket kind separate and pool the
-  others for this bound. The wider preview can aim for this optimistic
-  score first. Only a score reached with the actual ticket split can
-  become the floor for the exact pass.
-  When a better count is impossible, even spending every available ticket
-  of the other kind must permit the best saved-ticket cost. Only prefixes
-  that can still tie or beat that result need to continue.
-- **Recovering alternatives.** At equal seed position, dupe key, hit count
-  and ticket split, a discarded prefix is still a valid way to reach the
-  same future. Link those incoming edges during the exact sweep. Trace
-  back from every optimal end tied on hits and ranked ticket costs. Discard
-  edges where even the cheapest prefix and suffix need too many draws
-  away from the base banner.
-  Suffix costs give the minimum switches and then off-base draws ignoring
-  the cat/upgrade split. A* uses that lower bound and checks the actual
-  reward counts. The first feasible finish is optimal. A one-banner run
-  contributes zero switches. Choosing among tied paths can change the
-  individual hits while preserving their total.
-- **Limits.** The optional pass has its own bounds on stored alternatives,
-  graph size, cost entries and visits, and uses the search deadline. On a
-  limit, merge short base runs into neighboring banners when replaying the
-  run preserves its landing position, the next item and the chosen limits.
-  Alternative paths also use this local improvement. Only the top plan
-  can carry an optimality claim. Every changed plan is re-simulated.
-- **Verification.** Exhaustive roll enumeration tests both ticket priorities,
-  multiple bases, mixed budgets and different percentage floors. The
-  600-ticket regression uses seed 2718281828, Normal+ and Catseye, and Dark
-  Catseye as the only target.
+The top route is compared in this order.
 
-### Normal tickets and one Lucky ticket kind
+1. Maximize copies of any selected item within the chosen range. Stop on the
+   last one. Every actual result counts, including re-picks and shared items.
+2. Minimize normal tickets on non-target draws away from the selected base.
+   This favors Lucky and Lucky G steering, even on a different row. It still
+   permits an extra Catseye draw when it unlocks another target.
+3. With the base preference, maximize base draws, then minimize manual
+   banner changes. Only then minimize A/B switches, duplicate rolls, skipped
+   rows and total tickets in that order. The full-range preference minimizes
+   tickets, then the combined change count, then maximizes base draws.
+4. Visit the base first to settle otherwise identical paths. A later departure
+   wins only when the complete suffix can still achieve the same scores.
 
-- **Save first** and **Maximize draws** both rank totals for the whole
-  path. A normal draw inserted in an early Lucky run can displace a later
-  normal draw. When the totals tie, choosing the path with fewer switches
-  may keep the full Lucky run together.
-- The previous sweep could reach its 1.5M label limit even for two ticket
-  kinds. At seed `654738322`, 1,000 normal and 1,000 Lucky tickets, Normal+
-  / Catseye / Lucky Ticket and Dark Catseye as the only target, the result
-  had 715 Normal+ draws but made 422 switches. The optimal plan has the
-  same 50 hits, 994 Lucky tickets spent and 715 Normal+ draws in 414 switches.
-  An unselected Lucky Ticket G banner contributes no budget.
-- For a fixed number of remaining hits, hold the balance of the other
-  ticket kind in the table and minimize use of the kind being saved. A
-  cheaper suffix in the saved kind can always replace a more costly one at
-  the same seed position, dupe key, previous banner and remaining balance.
-  The table can discard a suffix whose minimum saved-ticket cost is already
-  over budget. It breaks ties by the other ticket cost, then by base draws
-  and runs in the selected order. A previous banner is needed to price a
-  switch. Each choice takes one byte, and predecessor rows release their
-  suffix costs once all incoming edges have been considered.
-- The solver starts at a safe upper bound on hits and only reduces it
-  after ruling a goal out. Once ticket costs are known, work backwards
-  from the unspent balance to narrow the ranges for the switch pass.
-- **Percentage plans.** Among paths tied on items and ticket cost,
-  minimize a weighted sum `C = a × runs + b × off-base draws` with
-  positive integer weights. Keep the tied edges and their minimum and
-  maximum off-base counts. Let `M` be the allowed off-base count and
-  `H` the maximum reachable on a minimum-cost tie. Ties need at least
-  `ceil((C − b × min(M, H)) / a)` runs. Every other path costs at least
-  `C + 1` and needs at least `ceil((C + 1 − b × M) / a)` runs.
-  At the smaller of those bounds, a minimum-cost tie also has the most
-  base draws possible. Search those ties for a real path meeting both
-  reward floors, checking actual cats and upgrades. A weight choice can
-  help find a proof but can never justify an optimality claim on its own.
-- If that proof fails, try the general search within the remaining budget.
-  A proven reference can therefore be available even when the minimum
-  switch count remains unproven. The UI distinguishes the two outcomes.
+Every nonempty plan has one more step than manual banner changes. The
+combined change count includes each manual change and each duplicate
+draw, even if a multi-pick duplicate stays on the same track. A single
+draw can do both. An odd number of re-picks switches tracks.
+The number of skipped rows is the increase in integer row index less one,
+independent of how many tracks changed. The displayed step count groups
+consecutive draws of the same banner. Rewards follow the exact draws.
+
+### Computing and checking the optimum
+
+- Build the reachable graph of seed positions and previous-item keys. A
+  previous item only matters if it triggers a re-pick in a current cell.
+  Compute an upper bound on hits backwards. Estimate the first target count
+  with a limited number of prefixes per state. Send only progress to the
+  page while the order can still change.
+- Put a price on each ticket kind to bound how many targets can fit.
+  On full-range searches, also bound the possible last hits separately.
+  This rules out estimates that combine an early finish with a distant
+  one that costs too many tickets. Try target counts in descending order.
+  When the table fits, compute the fewest draws to finish for each deficit
+  from the relaxed maximum. Keep only nodes that could reach the requested
+  count and respect the ticket budget.
+- Each edge has three ticket costs and a vector of ranking costs. A
+  backwards shortest-path pass adds a non-negative price for each limited
+  resource. Subtracting the value of the available resources gives a lower
+  bound on the next criterion. A small linear program suggests prices from
+  sample routes. Only the integer-scaled shortest paths are used for pruning.
+  An imperfect suggestion can make the bound weaker.
+- The forward search verifies all the proposed bounds together. A suffix
+  cannot use more than the remaining budget or spend more than the allowed
+  slack on any priced path. For a given node, incoming banner and exact
+  balances, only the best prefix can matter. Compare the full costs directly
+  to avoid rounding large packed scores. When a ticket kind must run out,
+  intersect possible balances from the start and end before building an
+  optional table of tighter bounds. If an integer bound cannot
+  be attained, relax the lowest priority possible and recompute the
+  remaining bounds. A feasible route at all proven minima certifies the
+  top plan. Alternative paths have distinct sets of target positions and
+  banners and are sampled from the preview.
+- Give the worker 10 seconds for search, with separate limits on memory
+  and work. If the search stops before finding a maximum-count route,
+  try following the priced graph while reserving tickets for future hits.
+  Keep the best feasible candidate. Reaching the upper bound proves the
+  target count. A feasible path at the first three base preference minima
+  also proves the minimum steps. To find one quickly, first try edges
+  close to the cheapest priced paths. Any failure of that shortcut is
+  inconclusive. The proof search uses the full slack. Independently replay
+  paths from the original seed and last item, including all ticket costs,
+  duplicate advances and final seed. Only verified paths can be followed.
+- `tests/search.test.mjs` enumerates short routes using raw game rolls
+  independently of the graph and bounds, including the complete banner
+  order on ties. Long examples cover both preferences and all ticket kinds.
 
 ## UI
 
@@ -257,7 +154,7 @@ were taken from the rare explorer. The two may be merged later under one design.
   cat gives 1 NP. Each path shows one total per selected banner that gives
   something (Normal or Normal+, and Lucky Ticket), even at 0 (`pathRewards`).
   The estimate starts at zero upgrades and carries incomplete groups of five
-  between steps of the same plan. See the reward limits above.
+  between steps of the same plan.
 - **Normal or Normal+, not both (user decision).** Ticking one unticks the
   other (`toggleBanner`); a link with both keeps Normal+.
 - **Appearances** use reachability with the *total* tickets of the selected
@@ -300,7 +197,9 @@ were taken from the rare explorer. The two may be merged later under one design.
 - **Measuring note:** the Long Tasks API reports nothing in a hidden tab (it
   missed a deliberate 150 ms block in the hidden preview pane), which made an
   earlier "no task over 50 ms" claim unreliable. Use timer-gap probes instead.
-- **Inputs** live in the URL hash (`#s=&last=&t=n.l.g&b=&base=&keep=&save=&i=&d=&tab=`).
+- **Inputs** live in the URL hash (`#s=&last=&t=n.l.g&b=&base=&priority=&i=&d=&tab=`).
+  The default preference is omitted. `priority=tickets` selects full range.
+  Old links ignore retired settings. Saved routes keep their recorded draws.
   Each run button records all draws through its last step. Its `next` index
   gives the exact next seed, including any re-picks. The history entry
   holds the original seed and last item, played and remaining banner IDs,
@@ -341,8 +240,8 @@ were taken from the rare explorer. The two may be merged later under one design.
   a restrictive Permissions-Policy. Verified in the browser: the production
   build runs under them with no violations (worker, styles, table).
 - **Self-DoS:** a crafted link can only make the visitor's own tab work hard;
-  that's bounded by the 9,999-ticket and 40,000-row caps, the 3 s / 1.5M search
-  budget and the worker (the page stays usable).
+  that's bounded by the 9,999-ticket and 40,000-row caps, the 10-second search
+  budget, limits on graph size and the use of a worker.
 - **Dev/preview servers** listen on localhost only (Vite's dev server has had
   file-read bugs when exposed to a network). `pnpm audit`: no known
   vulnerabilities; pnpm runs no dependency install scripts except esbuild's.

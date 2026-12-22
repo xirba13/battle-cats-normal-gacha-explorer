@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ITEMS, itemName } from "./engine/banners.js";
+import { ITEMS, baseRowLimit, itemName } from "./engine/banners.js";
 import { positionLabel } from "./engine/track.js";
 import { completedRuns, followThrough, remainingPlan } from "./engine/plan.js";
 import { buildHash } from "./urlstate.js";
@@ -177,15 +177,20 @@ function Tracker({ st, update, setNotice, saved, persist }) {
     [st, derived, ready, base]
   );
   const completed = useMemo(() => completedRuns(st), [st]);
+  const rowLimit = derived && !remaining
+    ? baseRowLimit(derived.banners.filter((_, j) => derived.usable[j]), derived.T, st.priority)
+    : null;
+  const inRange = useMemo(() => rowLimit === null ? appearances : appearances.filter((a) => a.m < 2 * rowLimit),
+    [appearances, rowLimit]);
   const searchInput = useMemo(() => {
     if (remaining || !ready || !derived || !targets.size) return null;
     const bannerIds = derived.banners.filter((_, j) => derived.usable[j]).map((b) => b.id);
     if (!bannerIds.length) return null;
     return {
       seed: Number(seed), lastItem: st.lastItem, bannerIds, tickets, targets: st.items,
-      baseBannerId: base, saveTickets: st.save, keepBase: st.keep,
+      baseBannerId: base, priority: st.priority,
     };
-  }, [remaining, ready, derived, targets, seed, st.lastItem, tickets, st.items, base, st.save, st.keep]);
+  }, [remaining, ready, derived, targets, seed, st.lastItem, tickets, st.items, base, st.priority]);
   const search = useSearch(searchInput);
   const [pathIndex, setPathIndex] = useState(0);
   useEffect(() => setPathIndex(0), [search.key]);
@@ -285,7 +290,7 @@ function Tracker({ st, update, setNotice, saved, persist }) {
           <a href={`${AMPURI}#/finder`} target="_blank" rel="noreferrer">ampuri's seed finder</a>.
         </p>
       )}
-      <BannerPicker st={st} update={update} />
+      <BannerPicker st={st} update={update} rowLimit={rowLimit} />
       {derived && <ItemPicker st={st} update={update} banners={derived.banners} />}
       {derived && st.items.length > 0 && derived.banners.length > 0 && (
         <section className="panel">
@@ -335,8 +340,18 @@ function Tracker({ st, update, setNotice, saved, persist }) {
             <>
               {!remaining && (
                 <>
-                  <h4>Where your items are <span className="muted small">— within reach of your {derived.T} ticket{derived.T === 1 ? "" : "s"}</span></h4>
-                  <Appearances appearances={appearances} banners={derived.banners} chances={chances} path={path} onJump={jumpTo} />
+                  <h4>
+                    Where your items are{" "}
+                    <span className="muted small">
+                      {rowLimit ? `· through row ${rowLimit} on A and B` : `· up to ${derived.T} ticket${derived.T === 1 ? "" : "s"}, including skips`}
+                    </span>
+                  </h4>
+                  <Appearances appearances={inRange} banners={derived.banners} chances={chances} path={path} onJump={jumpTo} />
+                  {inRange.length < appearances.length && (
+                    <p className="small muted">
+                      Some targets are past row {rowLimit}. Choose <b>Fewer total tickets</b> to include positions reached by skipping rows.
+                    </p>
+                  )}
                   <h4>Best paths</h4>
                 </>
               )}
@@ -344,7 +359,6 @@ function Tracker({ st, update, setNotice, saved, persist }) {
                 search={search}
                 remaining={remaining}
                 st={st}
-                update={update}
                 banners={derived.banners}
                 planOptions={{ ...planOptions, completed: remaining ? completed : [] }}
                 pathIndex={pathIndex}

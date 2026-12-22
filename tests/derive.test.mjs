@@ -41,7 +41,7 @@ test("a manual depth wins over auto, and every appearance is within the auto dep
   for (const a of apps) assert.ok((a.m >> 1) + 1 <= d.rows, `appearance at row ${(a.m >> 1) + 1} beyond ${d.rows}`);
 });
 
-test("base banner: none for 'any', your pick if it's selected, else Normal+, Normal, or the first normal-ticket banner", () => {
+test("base banner: your pick if it's selected, else Normal+, Normal, or the first normal-ticket banner", () => {
   const base = (banners, pick = "") => baseBannerId({ ...emptyState(), banners, base: pick });
   assert.equal(base(["np", "ce", "lt"]), "np");
   assert.equal(base(["n", "ce"]), "n");
@@ -49,7 +49,7 @@ test("base banner: none for 'any', your pick if it's selected, else Normal+, Nor
   assert.equal(base(["np", "ce"], "ce"), "ce");
   assert.equal(base(["np"], "ce"), "np"); // picked banner isn't selected
   assert.equal(base(["lt", "ltg"]), ""); // no normal-ticket banner at all
-  assert.equal(base(["np", "ce"], "any"), ""); // fewest switches, no base
+  assert.equal(base(["np", "ce"], "any"), "np"); // retired option falls back to the default
 });
 
 test("NP and Rare Tickets: a cat is 2 NP on Normal+, 1 on Normal, a Li'l cat 1 on Lucky Ticket; 5 base upgrades a Rare Ticket", () => {

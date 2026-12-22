@@ -1,4 +1,4 @@
-import { BANNER_BY_ID, ITEMS, TICKET_KEYS, UPGRADES_PER_RARE_TICKET } from "./banners.js";
+import { BANNER_BY_ID, ITEMS, TICKET_KEYS, UPGRADES_PER_RARE_TICKET, normalBase } from "./banners.js";
 import { advance } from "./rng.js";
 import { outcome, positionLabel, rollCell } from "./track.js";
 
@@ -56,6 +56,33 @@ export function ticketsLeft(runs, tickets, completed = 0) {
 
 const emptyTickets = () => ({ normal: 0, lucky: 0, luckyG: 0 });
 
+// A duplicate counts once, even during a continuous run of Normal+.
+// An even number of re-picks returns to the same track, so the number
+// of actual A/B switches can be smaller than the number of duplicates.
+export function pathEase(steps, baseBannerId) {
+  let runs = 0;
+  let duplicates = 0;
+  let trackSwitches = 0;
+  let skippedRows = 0;
+  let offBase = 0;
+  let detours = 0;
+  let previous = "";
+  for (const step of steps) {
+    if (step.banner !== previous) runs++;
+    if (step.rerolled) duplicates++;
+    // Both 52B → 54A and 55A → 57A skip a row. A → B can switch
+    // tracks with no skipped row at all.
+    skippedRows += (step.next >> 1) - (step.m >> 1) - 1;
+    if ((step.next - step.m) % 2 === 1) trackSwitches++;
+    if (step.ticket === "normal" && step.banner !== baseBannerId) {
+      offBase++;
+      if (!step.hit) detours++;
+    }
+    previous = step.banner;
+  }
+  return { runs, duplicates, trackSwitches, skippedRows, changes: Math.max(0, runs - 1) + duplicates, offBase, detours };
+}
+
 // Independently replay from the original seed. A gap between rolls is an
 // error too: advancing through a gap would make a bad checkpoint look valid.
 export function verifyPath(input, path) {
@@ -66,8 +93,6 @@ export function verifyPath(input, path) {
   const used = emptyTickets();
   const wanted = new Set(input.targets);
   let hits = 0;
-  let runs = 0;
-  let offBase = 0;
   for (const [i, step] of path.steps.entries()) {
     const banner = BANNER_BY_ID[step.banner];
     if (!banner || !input.bannerIds.includes(step.banner)) {
@@ -82,16 +107,19 @@ export function verifyPath(input, path) {
     m += o.advance;
     if (m !== step.next) errors.push(`step ${i + 1}: wrong landing position`);
     if (hit) hits++;
-    if (banner.ticket === "normal" && banner.id !== input.baseBannerId) offBase++;
-    if (path.steps[i - 1]?.banner !== step.banner) runs++;
     last = o.item;
     used[banner.ticket]++;
   }
   for (const k of TICKET_KEYS) {
     if (used[k] > (input.tickets?.[k] || 0) || path.tickets[k] !== used[k]) errors.push(`invalid ${k} cost`);
   }
-  if (hits !== path.appearances || !path.steps.at(-1)?.hit || runs !== path.ease.runs) errors.push("wrong path totals");
-  if (input.baseBannerId !== undefined && path.ease.offBase !== offBase) errors.push("wrong base draw count");
+  const ease = pathEase(path.steps, normalBase(input.bannerIds, input.baseBannerId ?? input.base));
+  if (hits !== path.appearances || !path.steps.at(-1)?.hit || ease.runs !== path.ease.runs ||
+      ease.changes !== path.ease.changes || ease.duplicates !== path.ease.duplicates ||
+      ease.trackSwitches !== path.ease.trackSwitches || ease.skippedRows !== path.ease.skippedRows) errors.push("wrong path totals");
+  if (path.ease.offBase !== ease.offBase || path.ease.detours !== ease.detours) {
+    errors.push("wrong base draw count");
+  }
   if (path.end.seed !== seed || path.end.m !== m || path.end.lastItem !== last || path.end.pos !== positionLabel(m)) {
     errors.push("wrong end state");
   }
@@ -182,8 +210,6 @@ export function remainingPlan(st, track, baseBannerId) {
   let m = 0;
   let last = st.lastItem;
   let appearances = 0;
-  let runs = 0;
-  let offBase = 0;
   for (const id of pending) {
     const j = track.banners.findIndex((b) => b.id === id);
     if (j < 0 || !track.cells[m]) return null;
@@ -192,8 +218,6 @@ export function remainingPlan(st, track, baseBannerId) {
     const o = outcome(track.cells[m][j], last);
     const hit = wanted.has(o.item);
     if (hit) appearances++;
-    if (steps.at(-1)?.banner !== id) runs++;
-    if (ticket === "normal" && id !== baseBannerId) offBase++;
     steps.push({
       m, pos: positionLabel(m, o.rerolled), banner: id, ticket,
       item: o.item, rerolled: o.rerolled, hit, next: m + o.advance,
@@ -203,7 +227,7 @@ export function remainingPlan(st, track, baseBannerId) {
   }
   const end = { seed: track.seeds[m], m, pos: positionLabel(m), lastItem: last };
   if (end.seed !== st.progress.endSeed) return null;
-  const path = { steps, end, tickets, appearances, ease: { offBase, runs } };
+  const path = { steps, end, tickets, appearances, ease: pathEase(steps, baseBannerId) };
   const input = { ...st, baseBannerId, bannerIds: st.banners, targets: st.items };
   return verifyPath(input, path).ok ? { ...path, verified: true } : null;
 }

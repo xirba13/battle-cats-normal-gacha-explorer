@@ -2,13 +2,12 @@ import React, { useLayoutEffect, useRef, useState } from "react";
 import { BANNER_BY_ID, TICKETS, TICKET_KEYS, UPGRADES_PER_RARE_TICKET, itemName } from "../engine/banners.js";
 import { positionLabel } from "../engine/track.js";
 import { baseBannerId, groupSteps, pathRewards, planRuns, ticketText, ticketsLeft } from "../derive.js";
-import { PlanStyle } from "./Pickers.jsx";
 
 // "Dark Catseye ×3: 13A · 56B · 105AR" — green = this path gets it, struck =
 // this path passes it without taking it.
 export function Appearances({ appearances, banners, chances, path, onJump }) {
   if (!appearances.length) {
-    return <p className="muted">None of the items you picked can be reached with your tickets on these banners.</p>;
+    return <p className="muted">No selected items appear in this range.</p>;
   }
   const got = new Set(path ? path.steps.filter((s) => s.hit).map((s) => `${s.m}.${s.banner}.${+s.rerolled}`) : []);
   const end = path ? path.end.m : -1;
@@ -70,7 +69,7 @@ function TicketUse({ st, path, base }) {
   for (const { banner } of path.steps) counts.set(banner, (counts.get(banner) ?? 0) + 1);
   const selected = st.banners.map((id) => BANNER_BY_ID[id]);
   return (
-    <table className="ticket-use" aria-label="Ticket use for the top plan">
+    <table className="ticket-use" aria-label="Ticket use for the selected plan">
       <thead><tr><th scope="col">Tickets</th><th scope="col">Draws by banner</th><th scope="col">Left</th></tr></thead>
       <tbody>
         {TICKET_KEYS.map((kind) => {
@@ -93,82 +92,43 @@ function TicketUse({ st, path, base }) {
   );
 }
 
-function Comparison({ st, update, reference, path, capped }) {
-  const base = BANNER_BY_ID[baseBannerId(st)];
-  if (!base) return null;
-  const { normal } = pathRewards(path.steps);
-  const switches = path.ease.runs - 1;
-  const saved = reference ? reference.switches - switches : 0;
-  const allNormal = path.tickets.normal === st.tickets.normal;
-  const mixed = path.tickets.normal > 0 && path.tickets.lucky + path.tickets.luckyG > 0;
-  return (
-    <div className="comparison">
-      <div className="compare-controls">
-        <PlanStyle st={st} update={update} label="Compare plans" />
-        {!reference && mixed && st.save === "lucky" && allNormal && (
-          <span className="small order-hint">
-            {st.tickets.normal === 1 ? "Your one normal ticket is used." : `All ${st.tickets.normal} normal tickets are used.`} Spending one earlier leaves one fewer for later.
-            When {base.name} totals tie, fewer switches win.
-          </span>
-        )}
-        {reference && (
-          <span>
-            <strong>{saved ? `${saved} fewer switch${saved === 1 ? "" : "es"}` : "Same switch count"}</strong>
-            <span className="small"> · Same item count and total tickets</span>
-          </span>
-        )}
-      </div>
-      {!reference ? <TicketUse st={st} path={path} base={base} /> : (
-        <table aria-label={`Top plan compared with prioritizing ${base.name}`}>
-          <thead>
-            <tr>
-              <th scope="col">Plan</th><th scope="col">Switches</th><th scope="col">{base.name} draws</th>
-              {!!base.npPerCat && <><th scope="col">NP</th><th scope="col">Rare Tickets</th></>}
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">{capped ? "Base first" : "Max draws"}</th>
-              <td>{reference.switches}</td><td>{reference.draws}</td>
-              {!!base.npPerCat && <><td>{reference.np}</td><td>{reference.rareTickets}</td></>}
-            </tr>
-            <tr>
-              <th scope="row">Top plan</th>
-              <td>{switches}</td><td>{path.tickets.normal - path.ease.offBase}</td>
-              {!!base.npPerCat && <><td>{normal.np}</td><td>{normal.rareTickets}</td></>}
-            </tr>
-          </tbody>
-        </table>
-      )}
-    </div>
-  );
-}
-
-export function PathList({ search, remaining, st, update, banners, planOptions, pathIndex, setPathIndex, onFollow, ampuriUrl }) {
+export function PathList({ search, remaining, st, banners, planOptions, pathIndex, setPathIndex, onFollow, ampuriUrl }) {
   const [expandedKey, setExpandedKey] = useState(null);
   const { status, error } = search;
   const result = remaining ? { paths: [remaining] } : search.result;
   if (!remaining && status === "error") return <p className="error">Search failed: {error}</p>;
   if (!result) return <p className="muted">Searching…</p>;
-  const { paths, exact, stats, comparison } = result;
-  const pending = !remaining && status === "searching";
+  const { paths, exact, stats } = result;
+  if (!remaining && status === "searching") {
+    const preview = stats.minSteps
+      ? `Confirmed ${plural(stats.hits, "target")} in ${plural(stats.minSteps, "step")}. Checking automatic track switches`
+      : stats.hits ? `Found a route with ${plural(stats.hits, "target")}. Checking for a better path` : "Looking for targets";
+    return (
+      <p className="muted pulse" role="status">
+        {preview} (up to {Math.ceil(stats.timeBudgetMs / 1000)} seconds total)…
+      </p>
+    );
+  }
   if (!paths.length) {
-    if (pending) return <p className="muted">Searching…</p>;
     return <p className="muted">{exact
-      ? "No path found for your items with these tickets."
+      ? "No path reaches a selected item within this range and ticket budget."
       : "Search limit reached before finding a plan. Try fewer banners or a smaller ticket budget."}</p>;
   }
   let note;
-  if (pending) note = "Preview only. Still searching for better paths…";
-  else if (exact) note = `Top plan proven optimal in ${stats.ms} ms.`;
-  else if (stats?.phase === "switches") note = "Item count and ticket cost proven optimal. A plan with fewer switches may exist.";
-  else if (!remaining) note = `Best plan found in ${(stats.ms / 1000).toFixed(1)} s. The search hit its limit, so a better plan may exist.`;
-  const compare = !remaining && !pending && planOptions.tickets.normal > 0 && banners.filter((b) => b.ticket === "normal").length > 1;
+  if (exact) note = `Top plan proven optimal in ${stats.ms} ms.`;
+  else if (!remaining && paths[0].verified && stats.minSteps === paths[0].ease.runs && stats.upper === paths[0].appearances) {
+    note = `The top plan achieves the best target and ${BANNER_BY_ID[baseBannerId(st)].name} counts in the fewest steps. The search limit left room to improve automatic jumps.`;
+  } else if (!remaining && paths[0].verified && stats.upper === paths[0].appearances) {
+    note = "The top plan gets the most targets possible in range. The search reached its limit before proving the best route.";
+  } else if (!remaining) {
+    note = `Best plan found in ${(stats.ms / 1000).toFixed(1)} s. The search reached its limit, so a better plan may exist.`;
+  }
+  const selected = paths[pathIndex] ?? paths[0];
   const expanded = expandedKey === search.key;
   return (
     <div className="paths">
-      {compare && <Comparison st={st} update={update} reference={comparison} path={paths[0]} capped={stats.phase === "capped"} />}
-      {note && <p className={`muted small ${pending ? "pulse" : ""}`}>{note}</p>}
+      {banners.length > 1 && <TicketUse st={st} path={selected} base={BANNER_BY_ID[baseBannerId(st)]} />}
+      {note && <p className="muted small">{note}</p>}
       {(expanded ? paths : paths.slice(0, 1)).map((p, i) => (
         <PathCard
           key={i}
@@ -177,7 +137,7 @@ export function PathList({ search, remaining, st, update, banners, planOptions, 
           selected={!!remaining || i === pathIndex}
           onSelect={() => setPathIndex(i)}
           onFollow={(through) => onFollow(p, through)}
-          canFollow={p.verified && !pending}
+          canFollow={p.verified}
           continuing={!!remaining}
           carried={remaining ? st.progress.carry : 0}
           planOptions={planOptions}
@@ -185,7 +145,7 @@ export function PathList({ search, remaining, st, update, banners, planOptions, 
           banners={banners}
         />
       ))}
-      {!pending && paths.length > 1 && (
+      {paths.length > 1 && (
         <button
           className="more-paths"
           aria-expanded={expanded}
@@ -326,7 +286,7 @@ export function Plan({ path, completed, tickets, onFollow, canFollow, showLeft, 
   );
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 // What the path's draws give on top of your items, for each selected banner
 // that gives something: "Normal+: +228 NP · 24 Rare Tickets", "Lucky Ticket: +37 NP".
@@ -362,6 +322,7 @@ function PathCard({
   path, rank, selected, onSelect, onFollow, canFollow, continuing, carried,
   planOptions, ampuriUrl, banners,
 }) {
+  const { runs, trackSwitches, duplicates, skippedRows, changes } = path.ease;
   const hits = path.steps.filter((s) => s.hit);
   // Steps render only when opened, and long hit lists start collapsed: long
   // paths × 10 cards is a lot of DOM.
@@ -375,7 +336,10 @@ function PathCard({
         <span className="got">🎯 {path.appearances} appearance{path.appearances === 1 ? "" : "s"}</span>
         <span className="cost">{ticketText(path.tickets)}</span>
         <span className="switch-count">
-          {continuing ? `${plural(path.ease.runs, "step")} left` : `${path.ease.runs - 1} switch${path.ease.runs === 2 ? "" : "es"}`}
+          {plural(runs, "step")}{continuing ? " left" : ` · ${plural(runs - 1, "banner change")}`}
+        </span>
+        <span className="small muted" title="Keep rolling on the same banner through automatic track switches and skipped rows.">
+          {plural(trackSwitches, "automatic track switch", "automatic track switches")} · {plural(skippedRows, "row")} skipped
         </span>
         <Rewards steps={path.steps} banners={banners} carried={carried} />
         {!path.verified && <span className="unverified">⚠ failed its re-check — don't follow</span>}
@@ -419,12 +383,22 @@ function PathCard({
             check on ampuri's tracker ↗
           </a>
         </summary>
+        {open && (
+          <p className="small muted">
+            {plural(changes, "change")} ({plural(runs - 1, "banner change")} + {plural(duplicates, "duplicate")}).
+            {" "}Duplicates happen automatically and can stay on the same track.
+          </p>
+        )}
         {open && <ol className="steps">
           {groupSteps(path.steps).map((g) => (
             <li key={g.from.m + "." + g.from.banner} className={g.from.hit ? "hit" : ""}>
               <b>{g.count > 1 ? `${g.from.pos}–${g.to.pos}` : g.from.pos}</b> · {BANNER_BY_ID[g.banner].name}
               {g.count > 1 ? ` ×${g.count}` : ` → ${itemName(g.from.item)}`}
-              {g.from.rerolled && <span className="muted small"> (dupe reroll, jumps to {positionLabel(g.from.next)})</span>}
+              {g.from.rerolled && (
+                <span className="muted small">
+                  {" "}(duplicate · {(g.from.next - g.from.m) % 2 ? "switch to" : "stay on the same track at"} {positionLabel(g.from.next)})
+                </span>
+              )}
               {g.from.hit && " 🎯"}
             </li>
           ))}

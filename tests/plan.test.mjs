@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findPaths, verifyPath } from "../src/engine/search.js";
-import { completedRuns, followThrough, pathRewards, planRuns, remainingPlan, ticketsLeft } from "../src/engine/plan.js";
+import { completedRuns, followThrough, pathEase, pathRewards, planRuns, remainingPlan, ticketsLeft } from "../src/engine/plan.js";
 import { advance } from "../src/engine/rng.js";
 import { baseBannerId, deriveTracker } from "../src/derive.js";
 import { buildHash, emptyState, parseHash } from "../src/urlstate.js";
@@ -12,7 +12,7 @@ const mixed = {
 };
 const input = (st) => ({
   seed: Number(st.seed), lastItem: st.lastItem, tickets: st.tickets, bannerIds: st.banners,
-  targets: st.items, baseBannerId: baseBannerId(st), keepBase: st.keep,
+  targets: st.items, baseBannerId: baseBannerId(st), priority: st.priority,
 });
 const best = (st) => findPaths(input(st)).paths[0];
 const replay = (st) => remainingPlan(st, deriveTracker(st).track, baseBannerId(st));
@@ -182,4 +182,14 @@ test("invalid or stale checkpoints and corrupt paths cannot be applied", () => {
   assert.equal(verifyPath(input(mixed), { ...path, ease: { ...path.ease, offBase: -1 } }).ok, false);
   assert.equal(verifyPath(input(mixed), { ...path, end: { ...path.end, lastItem: "" } }).ok, false);
   assert.equal(verifyPath(input(mixed), { ...path, tickets: { ...path.tickets, lucky: 0 } }).ok, false);
+});
+
+test("52B to 54A and 55A to 57A each skip one row, only the first switches tracks", () => {
+  for (const [m, next, flips, skips] of [[103, 106, 1, 1], [108, 112, 0, 1], [12, 15, 1, 0], [3, 8, 1, 2]]) {
+    const ease = pathEase([{ m, next, banner: "lt", ticket: "lucky", rerolled: true }], "np");
+    assert.equal(ease.changes, 1);
+    assert.equal(ease.duplicates, 1);
+    assert.equal(ease.trackSwitches, flips);
+    assert.equal(ease.skippedRows, skips);
+  }
 });

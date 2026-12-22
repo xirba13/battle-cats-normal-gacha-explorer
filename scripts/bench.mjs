@@ -2,12 +2,12 @@
 // Prints how fast the quick answer arrives, whether the final one is proven
 // optimal within the time budget, and how many partial paths it explored.
 // Base banner as the app defaults it (Normal+ when it's picked).
-import { findPaths } from "../src/engine/search.js";
+import { DEFAULTS, findPaths } from "../src/engine/search.js";
 import { baseBannerId, pathRewards } from "../src/derive.js";
-import { emptyState } from "../src/urlstate.js";
 
 const SEED = 3141592653;
 const SCENARIOS = [
+  ["Dark Catseye: 100 normal / 10 Lucky / 10 Lucky G", ["np", "ce", "lt", "ltg"], { normal: 100, lucky: 10, luckyG: 10 }, ["dark-catseye"], 325745723, ""],
   ["long plan: 600 normal", ["np", "ce"], { normal: 600 }, ["dark-catseye"]],
   ["long mixed plan: 1000 normal / 1000 lucky", ["np", "ce", "lt"], { normal: 1000, lucky: 1000 }, ["dark-catseye"], 654738322, ""],
   ["typical: Catseye + Lucky, 30 normal / 10 lucky", ["ce", "lt"], { normal: 30, lucky: 10 }, ["dark-catseye", "uber-rare-catseye"]],
@@ -21,7 +21,9 @@ const SCENARIOS = [
   ["extreme: all 5, 9999 / 9999 / 9999", ["np", "cf", "ce", "lt", "ltg"], { normal: 9999, lucky: 9999, luckyG: 9999 }, ["dark-catseye", "uber-rare-catseye", "epic-catfruit", "catamin-c", "1m-xp"]],
 ];
 
-const budget = Number(process.argv[2]) || 3000;
+const budget = Number(process.argv[2]) || DEFAULTS.timeBudgetMs;
+const priority = process.argv[3] === "tickets" ? "tickets" : "base";
+console.log("Preference:", priority);
 for (const [name, bannerIds, tickets, targets, seed = SEED, lastItem = "cat-energy"] of SCENARIOS) {
   const t0 = performance.now();
   let quickMs = null;
@@ -29,7 +31,7 @@ for (const [name, bannerIds, tickets, targets, seed = SEED, lastItem = "cat-ener
   const res = findPaths(
     {
       seed, lastItem, bannerIds, tickets, targets,
-      baseBannerId: baseBannerId({ banners: bannerIds, base: "" }), keepBase: emptyState().keep,
+      baseBannerId: baseBannerId({ banners: bannerIds, base: "" }), priority,
     },
     {
       timeBudgetMs: budget,
@@ -47,12 +49,12 @@ for (const [name, bannerIds, tickets, targets, seed = SEED, lastItem = "cat-ener
     `${name}\n  first answer ${quickMs?.toFixed(0) ?? "-"} ms (${quick ?? "-"} appearances) | final ${res.stats.ms} ms, ` +
       `${res.exact ? "PROVEN optimal" : "best found (" + res.stats.phase + ")"}: ${best?.appearances ?? 0} appearances, ` +
       `tickets ${best ? `${best.tickets.normal}/${best.tickets.lucky}/${best.tickets.luckyG}` : "-"} | ` +
-      `${res.stats.labels} partial paths` + (res.stats.entries ? `, ${res.stats.entries} ticket balances` : "")
+      `${res.stats.labels} partial paths` + (res.stats.entries ? `, ${res.stats.entries} prefixes checked` : "")
   );
-  if (res.comparison) {
-    const ref = res.comparison;
+  if (best) {
     const { normal } = pathRewards(best.steps);
-    console.log(`  base first → balanced | switches ${ref.switches} → ${best.ease.runs - 1} | ` +
-      `NP ${ref.np} → ${normal.np} | Rare Tickets ${ref.rareTickets} → ${normal.rareTickets}`);
+    const { runs, trackSwitches, duplicates, skippedRows, offBase, detours } = best.ease;
+    console.log(`  base draws ${best.tickets.normal - offBase} | detours ${detours} | steps ${runs} ` +
+      `(${runs - 1} banner changes) | track switches ${trackSwitches} | duplicates ${duplicates} | skipped rows ${skippedRows} | NP ${normal.np} | Rare Tickets ${normal.rareTickets}`);
   }
 }

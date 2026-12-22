@@ -1,6 +1,6 @@
 // What the tracker tab shows, derived from the saved state (pure functions).
 
-import { BANNERS, bannerItems } from "./engine/banners.js";
+import { BANNERS, bannerItems, normalBase } from "./engine/banners.js";
 import { MAX_ROWS, buildTrack, cellReach, reachability } from "./engine/track.js";
 
 export { pathRewards, planRuns, ticketsLeft } from "./engine/plan.js";
@@ -68,14 +68,9 @@ export function ticketText(t) {
   return parts.length ? `${parts.join(" + ")} ticket${t.normal + t.lucky + t.luckyG === 1 ? "" : "s"}` : "no tickets";
 }
 
-// The banner filler draws on normal tickets should use: none for "any" (just
-// the fewest switches), else the one you picked if it's selected, else Normal+,
-// else Normal, else the first normal-ticket banner.
+// An explicit choice must still be among the selected normal-ticket banners.
 export function baseBannerId(st) {
-  if (st.base === "any") return "";
-  const normal = BANNERS.filter((b) => b.ticket === "normal" && st.banners.includes(b.id)).map((b) => b.id);
-  if (normal.includes(st.base)) return st.base;
-  return ["np", "n"].find((id) => normal.includes(id)) ?? normal[0] ?? "";
+  return normalBase(st.banners, st.base);
 }
 
 // Group a path's steps for display: plain rolls on the same banner collapse

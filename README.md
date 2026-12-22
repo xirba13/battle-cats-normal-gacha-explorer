@@ -26,14 +26,10 @@ The tracker saves one plan on this device. The page link shares your inputs.
    | Lucky Ticket | lucky tickets |
    | Lucky Ticket G | lucky tickets G |
 
-   With several normal-ticket banners, choose a **base banner** (usually
-   Normal+) and a **plan style**. Start with **Balanced** for fewer switches
-   while keeping at least 95% of the reference plan’s base draws and, on
-   Normal or Normal+, 95% each of its NP and whole Rare Tickets. With both
-   normal and lucky tickets, **Save first** chooses which kind to keep.
-   The default saves lucky tickets. This setting minimizes how many of
-   those tickets you use over the entire path. Lucky rolls can come early
-   when grouping them avoids switching banners.
+   With several normal-ticket banners, choose a **base banner**. Normal+
+   is the default when selected. Choose **Maximize Normal+ draws** to stay
+   on that banner as much as possible, or **Fewer total tickets** to use
+   shortcuts and reach farther targets.
 2. **Items** — tick what you want (Dark Catseye, Catamin C, Epic Catfruit…).
 3. **Results** — every appearance of those items your tickets can reach (e.g.
    `Dark Catseye: 22A, 56B, 105AR`), and the best paths. Each path starts with
@@ -44,10 +40,8 @@ The tracker saves one plan on this device. The page link shares your inputs.
    and the **NP and Rare Tickets** its draws give, per selected banner (a cat
    is 2 NP on Normal+ and 1 on Normal, a Li'l cat 1 NP on Lucky Ticket; every
    5 base upgrades from Normal / Normal+ are a Rare Ticket).
-   **Compare plans** shows the actual switches, draws and rewards alongside
-   the base-first plan. **Maximize draws** shows the full split by banner
-   and which tickets will be left. Expand alternative paths to see which
-   appearances each gets or skips.
+   The ticket table shows draws by banner and what will be left.
+   Expand the alternative paths to see which appearances each gets or skips.
 4. **Track table** — godfat/ampuri-style A/B tracks with the selected path
    highlighted, as deep as your tickets reach (each ticket kind takes up to
    9,999; all of them maxed is about 36,000 rows). Click an item to say "I
@@ -88,64 +82,56 @@ the tracker warns you and keeps working in the tab.
 
 ### How paths are ranked
 
-1. Most appearances (every copy counts — three Dark Catseyes = 3).
-2. Then fewest tickets of the kind you **save first**: lucky + lucky G
-   combined by default, or normal tickets.
-3. Then fewest of the other kind.
-4. Then use the chosen style to break ties. The reference plan maximizes
-   base draws and then minimizes switches. A switch is a change between
-   consecutive banners, so a one-group plan has zero switches.
+Both preferences collect the most copies of your targets in range, then
+minimize normal tickets spent away from the base on non-target draws.
+A Lucky or Lucky G duplicate several rows away can replace a Catseye
+detour. If the only way to collect another target in range requires the
+detour, the target wins. A plan ends on its last target.
 
-| Plan style | How the top plan is chosen after items and ticket cost tie |
-| --- | --- |
-| Maximize draws | Use the reference plan. |
-| Balanced (95%), Keep 90%, Keep 75% | Meet each minimum separately, then minimize switches and prefer more base draws on ties. |
-| Fewest switches | Minimize switches, using the base banner as a tie-break with no minimum. |
-| Any (no base) | Minimize switches without favoring any banner. |
+| Preference | Range | Remaining tie-breakers, in order |
+| --- | --- | --- |
+| Maximize Normal+ draws (default) | One row on A and B per usable ticket | More base draws, fewer steps, fewer track switches, fewer duplicates, fewer skipped rows, fewer tickets |
+| Fewer total tickets | Every position reachable within the ticket budgets, including jumps | Fewer total tickets, fewer changes, more base draws |
 
-For example, with seed `2718281828`, no last item, 600 normal tickets,
-Normal+ and Catseye, targeting Dark Catseye, both the reference and Balanced
-plans collect 11 in 525 tickets. Balanced reduces 85 switches to 65, keeping
-402 of 420 Normal+ draws, 384 of 400 NP and 42 of 44 Rare Tickets. These are
-estimates using the bundled pools. Different seeds give different results.
-The thresholds apply to the selected base banner. Lucky Ticket NP is
-reported separately. Tied plans can collect different items or positions.
+Only enabled banners contribute tickets. Each kind counts once. With
+100 normal tickets, 10 Lucky and 10 Lucky G, the default range ends at
+120A and 120B. The other preference can reach farther by taking duplicate
+jumps. Its expanded range can lead to more targets and a longer route.
+With only one usable banner there is just one sequence to follow.
 
-### Why is there an early Lucky run?
+Each **step** is one uninterrupted run on a banner. Only switching banners
+starts another step. A duplicate can switch tracks automatically in the
+middle of a run. For **Maximize Normal+ draws**, a shorter checklist wins
+over fewer automatic switches when targets, detours and base draws tie.
+**Fewer total tickets** still counts both banner changes and duplicates
+as changes. Multiple re-picks on the same draw count once. Both
+`52B → 54A` and `55A → 57A` skip a row. `7A → 8B` changes tracks
+without skipping one. Consecutive draws on a banner stay in a single
+clickable step. When every score ties the planner prefers to stay on the
+base for the next draw, delaying interchangeable steering.
 
-**Save first** minimizes the total spent over the whole route. With seed
-`654738322`, no last item, Normal+, Catseye and Lucky Ticket selected,
-1,000 normal and 1,000 Lucky tickets, and Dark Catseye as the only target,
-**Maximize Normal+ draws** collects 50 copies in 1,994 draws. It uses
-715 Normal+, 285 Catseye and 994 Lucky Ticket draws with 414 switches.
-All 1,000 normal tickets are already allocated.
+For seed `325745723`, no last item and the 100/10/10 setup above with
+Normal+, Catseye and both Lucky banners enabled, targeting Dark Catseye
+gives this six-step default plan.
 
-Normal+ at 9B–14B also allows the Lucky duplicate at 16B to land on 18A.
-That change alone needs six extra normal tickets. You can free six by
-moving 124A–129A to Lucky, but that keeps the same 715 Normal+ draws and
-raises the switch count to 416. With only 600 normal and 100 Lucky tickets,
-the best route on the same seed uses Normal+ at 6A–14B and Lucky at 15B–16B.
+`15× Normal+ → 1× Catseye (16B) → 22× Normal+ → 1× Catseye (40B) → 55× Normal+ → 1× Catseye (97B)`
 
-For the original 1,000 + 1,000 budget, **Balanced** saves another 58
-switches while keeping all 50 Dark Catseyes at the same ticket cost.
+All three Catseye draws are targets. The 92 Normal+ draws include five
+natural duplicates. The shorter route takes 87 tickets for the same three
+targets. Both finish at seed `2363179046`.
 
-| Style | Normal+ draws | NP from Normal+ | Rare Tickets | Switches |
-| --- | ---: | ---: | ---: | ---: |
-| Maximize Normal+ draws | 715 | 768 | 66 | 414 |
-| Balanced (95%) | 680 | 730 | 63 | 356 |
-| Keep 90% | 646 | 692 | 60 | 326 |
-| Keep 75% | 539 | 578 | 50 | 284 |
-| Fewest switches | 215 | 232 | 19 | 232 |
-
-Paths end at their last wanted item. Dupe rerolls are followed **across
-banners** (your last item carries over), which can open or close whole stretches
-of the track.
+For seed `231`, with no last item, 7 normal and 7 Lucky tickets, target
+Dark Catseye on Normal+, Catseye and Lucky Ticket. The default route is
+`6× Normal+ → 4× Lucky Ticket → 1× Catseye (12A)`. Just follow the three
+steps. The game switches tracks automatically at 2A and 9B.
 
 ## Prerequisites
 
 - **Your normal-gacha seed.** Find it with
   [ampuri's seed finder](https://ampuri.github.io/bc-normal-seed-tracking/#/finder).
-- **Your last rolled item** (or "none / not sure" — only the first roll can differ).
+- **Your last rolled item**, even from another banner. “None / not sure”
+  assumes no duplicate on the first draw. A reroll there can shift the
+  rest of the route.
 - **BCEN pools**, as published by ampuri's tracker (last changed there in Nov
   2023). If the game adds an item to a pool, results shift — see
   [Updating the pools](#updating-the-pools).
@@ -176,23 +162,15 @@ the security headers below; on another static host, copy them into its config.
 
 ## Performance
 
-Everything runs on the visitor's device, so the heavy parts are built for slow
-phones:
+The search runs in a Web Worker. It shows the target count first and
+holds back the steps until the final paths have been replayed. A large
+search can hit a time or work limit. The result distinguishes a fully
+proven optimum, a proven minimum number of steps with automatic jumps
+still to check, a proven target count alone and a best effort.
+The default search budget is 10 seconds. Preparing the track and
+replaying the results can add time. The table renders only nearby rows.
 
-- The path search runs in a **Web Worker**. It shows a quick preview while
-  the exact search runs. Step buttons become available once the final
-  plan passes its replay check.
-- With large amounts of **all three** ticket kinds at once, or thousands of
-  tickets, the exact search stops at a time/size limit (~3 s) and says so; the
-  results distinguish a fully proven top plan, proven item count and ticket
-  cost with a possible switch improvement, and a best effort. A fallback
-  merges short runs only when their replays preserve the wanted items,
-  ticket cost and selected minimums against the best reference found.
-- The track table only draws the rows near the screen. Measured in the
-  production build, the page never stalls longer than ~50 ms for realistic
-  inputs (even 1,200 normal + 300 lucky). The one exception is 9,999 of every
-  ticket kind: building that ~36,000-row track blocks the page once for ~0.35 s
-  on a desktop (longer on a slow phone).
+Run `node scripts/bench.mjs` to measure the sample scenarios locally.
 
 ## Security
 
@@ -231,9 +209,9 @@ src/
     rng.js            # xorshift32 (the game's gacha RNG)
     banners.js        # banner pools/rates, ticket kinds, item ids
     track.js          # positions (1A/1B…), rolls, dupe rerolls, reachability
-    search.js         # exact and anytime path search
-    split.js          # exact search with normal and one Lucky ticket kind
-    switches.js       # fewest switches under separate reward minimums
+    search.js         # preview, candidate selection and verification
+    split.js          # target graph and exact ticket-constrained search
+    bounds.js         # shortest-path bounds for pruning ticket balances
     plan.js           # plan replay, groups, progress and rewards
     search.worker.js  # runs the search off the main thread
   urlstate.js         # page link <-> validated inputs

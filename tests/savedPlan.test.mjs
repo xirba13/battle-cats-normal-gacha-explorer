@@ -19,11 +19,11 @@ function browser() {
     },
   };
 }
-const mixed = parseHash("#s=42&t=30.8.5&b=np,ce,lt,ltg&keep=95&i=dark-catseye,uber-rare-catseye,catamin-c,treasure-radar");
-const short = parseHash("#s=13&t=5.0.0&b=np,ce&keep=95&i=dark-catseye,uber-rare-catseye");
+const mixed = parseHash("#s=42&t=30.8.5&b=np,ce,lt,ltg&i=dark-catseye,uber-rare-catseye,catamin-c,treasure-radar");
+const short = parseHash("#s=13&t=5.0.0&b=np,ce&i=dark-catseye,uber-rare-catseye");
 const paths = (st) => findPaths({
   seed: Number(st.seed), lastItem: st.lastItem, tickets: st.tickets, bannerIds: st.banners,
-  targets: st.items, baseBannerId: baseBannerId(st), keepBase: st.keep, saveTickets: st.save,
+  targets: st.items, baseBannerId: baseBannerId(st), priority: st.priority,
 }).paths;
 const start = (st, path = paths(st)[0]) => ({ ...st, progress: selectedProgress(st, path), showLeft: true });
 const replay = (st) => remainingPlan(st, deriveTracker(st).track, baseBannerId(st));
@@ -195,4 +195,27 @@ test("other tabs, draft inputs and passive display changes cannot overwrite the 
   assert.equal(shouldSaveSelection(first, started, false), false);
   assert.equal(shouldSaveSelection(mixed, { error: "invalid" }, false), false);
   assert.equal(shouldSaveSelection(mixed, { error: "unavailable" }, false), false);
+});
+
+test("reopening preserves the preference, checked steps and exact remaining rolls", () => {
+  const st = click(start({ ...mixed, priority: "tickets" }), 1);
+  const loaded = reopen(st);
+  assert.deepEqual(loaded, st);
+  assert.deepEqual(replay(loaded), replay(st));
+  assert.deepEqual(completedRuns(loaded), completedRuns(st));
+});
+
+test("saved routes from the previous planner replay even with retired link options", () => {
+  const st = click(start(mixed), 1);
+  const save = snapshot(st);
+  const win = browser();
+  const original = save.hash;
+  for (const keep of [100, 95, 90, 75, 0]) {
+    save.hash = original.replace("&i=", `&base=any&keep=${keep}&save=normal&i=`);
+    win.localStorage.setItem(PLAN_KEY, JSON.stringify(save));
+    assert.deepEqual(readSave(win).plan, st);
+  }
+  save.hash = original.replace("&i=", "&keep=junk&i=");
+  win.localStorage.setItem(PLAN_KEY, JSON.stringify(save));
+  assert.equal(readSave(win).error, "invalid");
 });

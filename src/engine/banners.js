@@ -117,6 +117,17 @@ export const BANNERS = RAW_BANNERS.map(finish);
 // "__proto__" are simply unknown instead of hitting Object.prototype.
 export const BANNER_BY_ID = Object.assign(Object.create(null), Object.fromEntries(BANNERS.map((b) => [b.id, b])));
 
+// Resolve the same base and range in the form, search and replay.
+export function normalBase(ids, preferred) {
+  const normal = BANNERS.filter((b) => b.ticket === "normal" && ids.includes(b.id));
+  return [preferred, "np", "n"].find((id) => normal.some((b) => b.id === id)) ?? normal[0]?.id ?? "";
+}
+
+export function baseRowLimit(usable, tickets, priority) {
+  if (priority === "tickets" || usable.length < 2 || !usable.some((b) => b.ticket === "normal")) return null;
+  return tickets;
+}
+
 export const UPGRADES_PER_RARE_TICKET = 5;
 
 // Every distinct item: id -> { id, name, kind } (kind: "cat" / "upgrade" for

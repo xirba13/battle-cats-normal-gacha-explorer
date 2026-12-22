@@ -75,7 +75,7 @@ a { color: var(--teal-dark); }
 .field.seed input[aria-invalid="true"] { box-shadow: inset 0 0 0 2px #a3480b; }
 #seed-error { padding: 3px 6px; border-radius: 4px; background: #fff4d6; color: #6b4e00; }
 .field.last select { max-width: 230px; }
-.tickets { display: flex; gap: 10px; flex-wrap: wrap; }
+.tickets { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .field.ticket input { width: 84px; }
 
 .disclaimer {
@@ -185,10 +185,10 @@ button.link:hover { background: none; }
 }
 .chip.on { border-color: var(--teal); background: var(--teal-soft); }
 .base-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; font-size: 13px; }
-.base-pick label, .plan-style { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.base-pick label { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; }
 .base-options .base-pick { gap: 8px 20px; }
 .base-options p { margin: 6px 0 0; line-height: 1.5; }
-.base-pick select, .plan-style select {
+.base-pick select {
   max-width: 100%; padding: 6px 8px; border: 1px solid #aebebe; color: var(--ink);
   background: white; border-radius: 5px; font-size: 13px; cursor: pointer;
 }
@@ -228,21 +228,11 @@ button.link:hover { background: none; }
 .pos-chip.missed { color: var(--muted); text-decoration: line-through; }
 
 /* ---- Paths ---- */
-/* Compare the recommended path with maximizing base draws. */
-.comparison {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 12px 24px; padding: 10px 12px; background: #f5f8f8; border: 1px solid var(--line); border-radius: 8px;
-}
-.compare-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 13px; }
-.compare-controls strong { color: var(--teal-dark); }
-.comparison table { width: min(100%, 520px); border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-.comparison th, .comparison td { text-align: right; padding: 4px 8px; }
-.comparison th:first-child { text-align: left; }
-.comparison thead th { color: var(--muted); font-weight: 500; font-size: 12px; border-bottom: 1px solid var(--line); }
-.comparison tbody th { font-weight: 500; }
-.comparison table:not(.ticket-use) tbody tr:last-child { color: var(--teal-dark); font-weight: 700; background: #e2f1f0; }
-.order-hint { max-width: 440px; line-height: 1.5; }
-.ticket-use tbody th { text-transform: capitalize; }
+.ticket-use { width: min(100%, 520px); border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ticket-use th, .ticket-use td { text-align: right; padding: 4px 8px; }
+.ticket-use th:first-child { text-align: left; }
+.ticket-use thead th { color: var(--muted); font-weight: 500; font-size: 12px; border-bottom: 1px solid var(--line); }
+.ticket-use tbody th { font-weight: 500; text-transform: capitalize; }
 .ticket-use td span { display: inline-block; }
 .ticket-use td span + span { margin-left: 12px; }
 .ticket-use .base-count { color: var(--teal-dark); font-weight: 700; }
@@ -467,7 +457,8 @@ table.track td.spacer { border: none; padding: 0; }
   .topbar h1 { font-size: 16px; flex-basis: 100%; }
   .field.seed input, .field.last select { width: 100%; max-width: none; }
   .field.seed, .field.last { flex: 1 1 100%; }
-  .field.ticket { flex: 1; }
+  .tickets { width: 100%; }
+  .field.ticket { flex: 1; min-width: 0; }
   .field.ticket input { width: 100%; }
   .app-item { min-width: 0; flex-basis: 100%; }
   .app-chips { min-width: 0; }
@@ -478,11 +469,9 @@ table.track td.spacer { border: none; padding: 0; }
   .progress-banner { padding: 10px; gap: 8px; }
   .progress-actions { margin-left: 0; }
   .progress-banner progress { flex-basis: 100%; max-width: none; }
-  .compare-controls { gap: 8px; }
-  .comparison { padding: 9px; }
-  .comparison th, .comparison td { padding: 5px 3px; font-size: 12px; }
-  .comparison thead th { font-size: 11px; }
-  .base-pick label, .plan-style { width: 100%; justify-content: space-between; }
+  .ticket-use th, .ticket-use td { padding: 5px 3px; font-size: 12px; }
+  .ticket-use thead th { font-size: 11px; }
+  .base-pick label { width: 100%; justify-content: space-between; }
   .plan { padding: 8px; }
   .plan-head { gap: 8px; }
   .plan .run { min-height: 44px; flex-basis: 100%; }

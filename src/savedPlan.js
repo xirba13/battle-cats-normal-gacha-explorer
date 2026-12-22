@@ -113,7 +113,10 @@ export function readSave(browser) {
     const data = JSON.parse(raw);
     if (typeof data.hash !== "string" || data.hash.length > 8192) throw new Error();
     const st = parseHash(data.hash);
-    if (st.tab !== "tracker" || buildHash(st) !== data.hash) throw new Error();
+    // Old saves can contain the retired planning options. The exact played
+    // and pending rolls still belong to the user, including an alternative.
+    const inputs = data.hash.replace(/&(?:keep=(?:100|95|90|75|0)|save=normal|base=any)(?=&|$)/g, "");
+    if (st.tab !== "tracker" || buildHash(st) !== inputs) throw new Error();
     const progress = checkedProgress(st, data.progress);
     if (!progress || !Array.isArray(data.progress.played) ||
         progress.done - progress.played.length !== (data.earlier ?? 0)) throw new Error();

@@ -26,9 +26,9 @@ export default function Instructions() {
           Lucky Ticket uses lucky tickets; Lucky Ticket G uses lucky tickets G.
         </li>
         <li>
-          <b>Last item you rolled</b> matters: if your next roll would give the same item again (on most common
-          tiers), the game rerolls it and you switch track. Pick "none / not sure" if you don't know — only the
-          very first roll can differ.
+          Set <b>Last item you rolled</b> even if it came from another banner. A duplicate can trigger a
+          reroll that moves you to the other track or skips a row. If you choose “none / not sure”, the
+          tracker assumes the first draw won’t reroll. Check that draw before following the rest of the plan.
         </li>
       </ul>
 
@@ -36,13 +36,12 @@ export default function Instructions() {
       <ol>
         <li>Enter your <b>seed</b>, <b>last item</b> and how many <b>tickets</b> of each kind you have.</li>
         <li>
-          Choose the <b>banners</b> available in-game. If several take normal tickets, choose a <b>base banner</b>
-          and a <b>plan style</b>. For Normal+ rewards with fewer switches, start with <b>Balanced</b>.
-          If you also have lucky tickets, <b>Save first</b> lets you prioritize saving lucky or normal tickets.
+          Choose the <b>banners</b> available in-game. If several take normal tickets, choose a <b>base banner</b>.
+          Normal+ is the default when you enable it. Pick whether to maximize base draws or use fewer tickets.
         </li>
         <li><b>Items:</b> tick what you want (e.g. Dark Catseye, Uber Rare Catseye, Catamin C).</li>
         <li>
-          In <b>Results</b>, compare banner switches, draws and rewards. The top plan shows how many times to
+          In <b>Results</b>, check the ticket counts and rewards. The top plan shows how many times to
           roll on each banner, in order. Select <b>Tickets left after each step</b> to see the balance after each
           group. Expand the alternative paths for other combinations of items or shorter routes.
           Each path also shows the{" "}
@@ -89,57 +88,45 @@ export default function Instructions() {
         </li>
       </ul>
 
-      <h3>Which plan style should I use?</h3>
+      <h3>Which preference should I use?</h3>
       <p>
-        The reference plan uses as many draws on your base banner as possible after ranking items and ticket cost.
-        A switch is one change of banner. A plan with just one banner has zero switches.
+        Both collect as many selected items as possible in their range. Every copy counts.
+        The planner then avoids spending normal tickets on non-target draws away from your base.
+        For example, it can use Lucky or Lucky G to switch tracks on a different row instead of
+        rolling extra Catseye capsules. If the extra Catseye rolls are needed for another target, it takes them.
       </p>
       <ul>
         <li>
-          <b>Balanced</b> minimizes switches while keeping at least 95% of the reference plan’s base draws.
-          For Normal and Normal+, it also keeps at least 95% each of the NP and whole Rare Tickets from that
-          banner. For example, 44 Rare Tickets means keeping at least 42. A plan with more NP cannot compensate
-          for fewer Rare Tickets.
-        </li>
-        <li><b>Keep 90%</b> and <b>Keep 75%</b> allow larger reductions for a simpler plan.</li>
-        <li>
-          <b>Maximize draws</b> gets the most base draws across the entire plan, then minimizes switches.
-          The breakdown shows how many tickets go to each banner and how many you keep.
+          <b>Maximize Normal+ draws</b> considers one row on both tracks per usable ticket.
+          With 100 normal, 10 Lucky and 10 Lucky G tickets enabled, that includes 120A and 120B.
+          The planner favors more draws on your base, then fewer steps. With the same number of steps, it
+          prefers fewer track switches, then fewer duplicates, fewer skipped rows and fewer tickets.
+          Choosing another base changes which banner gets this preference.
         </li>
         <li>
-          <b>Fewest switches</b> removes the reward minimum and prefers more base draws when switches tie.
-          Selecting <b>Any</b> as the base removes that preference too.
+          <b>Fewer total tickets</b> includes farther targets reachable by skipping rows.
+          It favors fewer tickets across all banners, then fewer changes and more base draws. Each banner
+          change and each duplicate counts once here.
+          An extra target can make this route longer than the Normal+ route.
         </li>
       </ul>
       <p>
-        The comparison is for the top plan. Changing styles keeps the same priorities for item count and ticket
-        cost. The specific items or positions can differ. The Rare Ticket estimate starts at zero upgrades
-        and carries partial groups of five between steps of the same plan.
+        A path ends at its last target. When routes are otherwise equal, the tracker stays on your base
+        until the last draw where it can still steer. Wait for the steps to appear before rolling.
+        The tracker checks each route. If it reaches the search limit, it tells you whether it proved
+        the maximum target count or also proved the fewest steps for the best base draw count.
       </p>
 
-      <h3>How paths are ranked</h3>
+      <h3>When should I change banners?</h3>
       <p>
-        <b>Save first</b> applies to the whole plan. A Lucky run can come early even when you’re saving Lucky
-        tickets. If the plan uses all your normal tickets, moving six Normal+ draws earlier means finding
-        six normal tickets elsewhere in the plan. Keeping those Lucky draws together can save two switches.
+        Change banners only when you reach the next step. A duplicate can switch tracks automatically
+        in the middle of a step. For example, keep rolling all 15 draws of a 15× Normal+ step even if
+        the seventh draw takes you from 7A to 8B. Open the roll details to see where each duplicate lands.
       </p>
-      <ul>
-        <li><b>Most appearances wins</b> — every copy counts (three Dark Catseyes = 3).</li>
-        <li>
-          Ties go to the path that spends <b>fewer of the tickets you save first</b> (lucky + lucky G combined by
-          default, or normal tickets), then fewer of the other kind.
-        </li>
-        <li>
-          Your plan style decides between ties. With a percentage selected, the tracker looks for the fewest
-          switches within those limits, then prefers more draws on your base banner.
-        </li>
-        <li>A path spends tickets only up to the last wanted item it collects.</li>
-        <li>
-          A long search may reach its limit. The result tells you whether the top plan is proven optimal.
-          When the tracker cannot prove the minimum, it tries merging short runs while protecting the selected
-          share of rewards on the best reference plan it found. Every plan is checked by replaying the rolls.
-        </li>
-      </ul>
+      <p>
+        A jump from 52B to 54A skips row 53. A jump from 55A to 57A skips row 56 and stays on A.
+        Both count as one duplicate and one skipped row. The jump from 7A to 8B skips no rows.
+      </p>
 
       <h3>Reading the table</h3>
       <ul>
@@ -149,7 +136,7 @@ export default function Instructions() {
         </li>
         <li>
           A <b>dupe</b> line (e.g. “dupe Special Catseye → 13B”) is what that cell gives if your previous item was
-          the same, and where you jump. An odd number of rerolls switches track; an <b>R</b> on a position (25AR)
+          the same, and where you jump. An odd number of re-picks switches tracks. An <b>R</b> on a position (25AR)
           means its rerolled result. The dupe line is only shown when some sequence of rolls can actually get you
           there — including from a different banner, since your last item carries over.
         </li>

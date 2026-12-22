@@ -7,7 +7,11 @@ self.onmessage = (e) => {
   try {
     const result = findPaths(input, {
       ...options,
-      onUpdate: (partial) => self.postMessage({ id, type: "progress", result: partial }),
+      // A preliminary order may still have hundreds of unnecessary steps.
+      // Keep it off the tracker until the planner settles on a route.
+      onUpdate: ({ paths, stats }) => self.postMessage({
+        id, type: "progress", result: { paths: [], stats: { ...stats, hits: paths[0]?.appearances ?? 0 } },
+      }),
     });
     self.postMessage({ id, type: "done", result });
   } catch (err) {

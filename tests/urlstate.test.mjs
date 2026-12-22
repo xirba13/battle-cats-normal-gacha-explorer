@@ -46,38 +46,27 @@ test("Normal and Normal+ can't both be picked", () => {
   assert.deepEqual(parseHash("#b=n,ce").banners, ["n", "ce"]);
 });
 
-test("plans save lucky tickets unless the link says save=normal", () => {
-  assert.equal(emptyState().save, "lucky");
-  assert.equal(parseHash("").save, "lucky");
-  assert.equal(parseHash("#save=normal").save, "normal");
-  assert.equal(parseHash("#save=whatever").save, "lucky");
-  assert.equal(buildHash({ ...emptyState(), save: "normal" }), "#t=0.0.0&save=normal");
-  assert.equal(buildHash(emptyState()), "#t=0.0.0"); // the default stays out of the link
-});
-
-test("the base banner must be a normal-ticket banner, or 'any'", () => {
+test("the base must be a normal-ticket banner and defaults to automatic", () => {
   assert.equal(parseHash("#base=np").base, "np");
-  assert.equal(parseHash("#base=any").base, "any");
-  assert.equal(buildHash({ ...emptyState(), base: "any" }), "#t=0.0.0&base=any");
-  assert.equal(parseHash("#base=lt").base, ""); // lucky tickets have their own banner
-  assert.equal(parseHash("#base=__proto__").base, "");
-  assert.equal(parseHash("#base=nope").base, "");
+  for (const id of ["any", "lt", "__proto__", "nope"]) assert.equal(parseHash(`#base=${id}`).base, "");
 });
 
-test("new plans start balanced, old multi-banner links keep their ranking, and preferences round-trip", () => {
-  const fresh = { ...emptyState(), banners: ["np", "ce"] };
-  assert.equal(fresh.keep, 95);
-  assert.equal(parseHash("#b=np,ce").keep, 100);
-  assert.equal(parseHash("#b=np,ce&base=any").base, "any");
-  assert.match(buildHash(fresh), /keep=95/);
+test("more base draws is the default and fewer total tickets round-trips", () => {
+  const st = { ...emptyState(), banners: ["np", "ce"] };
+  assert.equal(st.priority, "base");
+  assert.equal(buildHash(st), "#t=0.0.0&b=np,ce");
+  assert.equal(parseHash("#priority=nope").priority, "base");
+  const fewer = { ...st, priority: "tickets" };
+  assert.equal(buildHash(fewer), "#t=0.0.0&b=np,ce&priority=tickets");
+  assert.deepEqual(parseHash(buildHash(fewer)), fewer);
+});
+
+test("links with retired options preserve the rest of the inputs", () => {
+  const fresh = "#s=42&t=100.10.10&b=np,ce,lt,ltg&i=dark-catseye";
   for (const keep of [100, 95, 90, 75, 0]) {
-    for (const banners of [["np", "ce"], ["n", "cf", "lt"], ["ce"]]) {
-      const st = { ...fresh, banners, keep };
-      assert.deepEqual(parseHash(buildHash(st)), st);
-    }
-  }
-  for (const junk of ["-1", "", "70", "0x0", "constructor", "95oops"]) {
-    assert.equal(parseHash(`#b=np,ce&keep=${junk}`).keep, 100);
+    const old = fresh.replace("&i=", `&base=any&keep=${keep}&save=normal&i=`);
+    assert.deepEqual(parseHash(old), parseHash(fresh));
+    assert.equal(buildHash(parseHash(old)), fresh);
   }
 });
 
