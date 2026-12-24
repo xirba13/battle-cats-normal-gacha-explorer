@@ -92,7 +92,7 @@ function TicketUse({ st, path, base }) {
   );
 }
 
-export function PathList({ search, remaining, st, banners, planOptions, pathIndex, setPathIndex, onFollow, ampuriUrl }) {
+export function PathList({ search, remaining, st, banners, planOptions, pathIndex, setPathIndex, onFollow, onExport, ampuriUrl }) {
   const [expandedKey, setExpandedKey] = useState(null);
   const { status, error } = search;
   const result = remaining ? { paths: [remaining] } : search.result;
@@ -137,6 +137,7 @@ export function PathList({ search, remaining, st, banners, planOptions, pathInde
           selected={!!remaining || i === pathIndex}
           onSelect={() => setPathIndex(i)}
           onFollow={(through) => onFollow(p, through)}
+          onExport={() => onExport(p)}
           canFollow={p.verified}
           continuing={!!remaining}
           carried={remaining ? st.progress.carry : 0}
@@ -319,7 +320,7 @@ function Rewards({ steps, banners, carried }) {
 }
 
 function PathCard({
-  path, rank, selected, onSelect, onFollow, canFollow, continuing, carried,
+  path, rank, selected, onSelect, onFollow, onExport, canFollow, continuing, carried,
   planOptions, ampuriUrl, banners,
 }) {
   const { runs, trackSwitches, duplicates, skippedRows, changes } = path.ease;
@@ -345,6 +346,17 @@ function PathCard({
         {!path.verified && <span className="unverified">⚠ failed its re-check — don't follow</span>}
         <span className="spacer" />
         {!continuing && (selected ? <span className="on-table">shown on the table ↓</span> : <button className="small" onClick={onSelect}>Show on table</button>)}
+        <button
+          className="small"
+          disabled={!canFollow}
+          title={`Download ${continuing ? "the draws still to roll" : "this path"} as a file for the Android auto-clicker: the banner and expected item of every draw.`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onExport();
+          }}
+        >
+          Export for auto-clicker
+        </button>
         <button
           className="primary small"
           disabled={!canFollow}

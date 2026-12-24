@@ -80,6 +80,13 @@ plan** to return to the saved route, or **Save this plan** to replace it.
 recording another step saves again. If storage is unavailable or full,
 the tracker warns you and keeps working in the tab.
 
+### Exporting a plan
+
+**Export for auto-clicker** downloads a path as a JSON file: the banner,
+expected item and resulting seed of every draw, in order. On a plan in
+progress it holds only the draws still to roll. Exporting doesn't record
+any draw in the tracker.
+
 ### How paths are ranked
 
 Both preferences collect the most copies of your targets in range, then
@@ -216,6 +223,7 @@ src/
     search.worker.js  # runs the search off the main thread
   urlstate.js         # page link <-> validated inputs
   savedPlan.js        # browser save, restoration and Undo
+  exportPlan.js       # a path as a file for the Android auto-clicker
   derive.js           # what the tracker tab shows, from the state
   components/         # inputs, pickers, results, track table, instructions
 tests/                # engine, search, plan progress, URL state

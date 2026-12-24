@@ -8,6 +8,7 @@ import {
   undoClick, writeSave,
 } from "./savedPlan.js";
 import { baseBannerId, deriveTracker, findAppearances, itemChances, ticketText } from "./derive.js";
+import { downloadPlan, exportPlan } from "./exportPlan.js";
 import { useSearch } from "./useSearch.js";
 import Controls from "./components/Controls.jsx";
 import { BannerPicker, ItemPicker } from "./components/Pickers.jsx";
@@ -263,6 +264,14 @@ function Tracker({ st, update, setNotice, saved, persist }) {
     update({ ...checkpoint, canBack: true }, { push: true, save: true });
   };
 
+  // The file for the Android auto-clicker. Doesn't record any draw here.
+  const exportPath = (p) => {
+    if (!ready) return;
+    const { origin, pathname } = window.location;
+    const plan = exportPlan(st, p, origin + pathname);
+    if (plan) downloadPlan(window, plan);
+  };
+
   const setDepth = (depth) => update({ depth }, { save: current });
   const tableRef = useRef(null);
   const jumpTo = (m) => {
@@ -364,6 +373,7 @@ function Tracker({ st, update, setNotice, saved, persist }) {
                 pathIndex={pathIndex}
                 setPathIndex={setPathIndex}
                 onFollow={followPath}
+                onExport={exportPath}
                 ampuriUrl={ampuriUrl}
               />
               {remaining && (
