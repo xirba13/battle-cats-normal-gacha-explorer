@@ -6,6 +6,7 @@ import { BANNERS, BANNER_BY_ID, ITEMS, TICKET_KEYS } from "./engine/banners.js";
 
 export const DEPTHS = ["auto", 50, 100, 200, 500, 999];
 export const TABS = ["tracker", "help"];
+export const PRIORITIES = ["base", "reach", "tickets"]; // the first is the default
 export const MAX_TICKETS = 9999; // per ticket kind
 
 export function emptyState() {
@@ -15,7 +16,7 @@ export function emptyState() {
     tickets: { normal: 0, lucky: 0, luckyG: 0 },
     banners: [],
     base: "", // default to Normal+, then Normal, then the first enabled normal-ticket banner
-    priority: "base",
+    priority: PRIORITIES[0],
     items: [],
     depth: "auto",
     tab: "tracker",
@@ -56,7 +57,8 @@ export function parseHash(hash) {
   if (st.banners.includes("np")) st.banners = st.banners.filter((id) => id !== "n"); // see toggleBanner
   const base = p.get("base") || "";
   if (known(BANNER_BY_ID, base) && BANNER_BY_ID[base].ticket === "normal") st.base = base;
-  if (p.get("priority") === "tickets") st.priority = "tickets";
+  const priority = p.get("priority");
+  if (PRIORITIES.includes(priority)) st.priority = priority;
   st.items = list(p.get("i")).filter((id) => known(ITEMS, id));
   const d = Number(p.get("d"));
   if (DEPTHS.includes(d)) st.depth = d;
@@ -72,7 +74,7 @@ export function buildHash(st) {
   parts.push(`t=${TICKET_KEYS.map((k) => st.tickets[k] || 0).join(".")}`);
   if (st.banners.length) parts.push(`b=${bannerOrder(st.banners).join(",")}`);
   if (st.base) parts.push(`base=${st.base}`);
-  if (st.priority === "tickets") parts.push("priority=tickets");
+  if (st.priority !== PRIORITIES[0]) parts.push(`priority=${st.priority}`);
   if (st.items.length) parts.push(`i=${st.items.join(",")}`);
   if (st.depth !== "auto") parts.push(`d=${st.depth}`);
   if (st.tab !== "tracker") parts.push(`tab=${st.tab}`);

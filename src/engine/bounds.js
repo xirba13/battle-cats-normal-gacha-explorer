@@ -14,7 +14,7 @@ const SCALE = 65536;
 // of variables (prices, plus the minimum). The constant offset supplied
 // by the caller makes all right-hand sides non-negative, so the origin
 // is feasible. A pivot swaps a price or the minimum with a slack variable.
-function pricesFor(samples, ceiling) {
+export function pricesFor(samples, ceiling) {
   const size = samples[0].excess.length;
   const rhs = size + 1;
   const rows = samples.map(({ excess, cost }) => [...excess.map((n) => -n), 1, cost]);
@@ -66,7 +66,7 @@ function pricesFor(samples, ceiling) {
   return { prices, upper: objective[rhs] };
 }
 
-// The sixth cost includes a manual change of banner in both preferences.
+// The sixth cost includes a manual change of banner in every preference.
 // Base plans charge automatic track switches and duplicates separately.
 // Only a manual change depends on the incoming banner.
 // The cheapest outgoing edge plus a change competes with staying put.
@@ -160,8 +160,11 @@ export function lowerBound(P, nodes, bounds, limits) {
 // count. A scarce ticket (for instance 50 Lucky G on an XP-heavy track)
 // can make many of the raw target positions mutually exclusive. Price
 // each kind separately so we can skip entire impossible target counts.
-export function hitBound(P, limits, end = null, goal = 0) {
-  const { rows, J, hits, next, budget, kind, root, M } = P;
+// A target is one point. With "Reach farther" it's worth DETOUR_LIMIT
+// points, or `worth`, and each detour takes one away.
+export function hitBound(P, limits, end = null, goal = 0, points = P.points, worth = P.worth) {
+  const { rows, J, hits, next, budget, kind, root } = P;
+  const most = worth * P.M;
   const value = new Float64Array(rows);
   if (end) value[0] = -Infinity;
   const choice = new Int8Array(rows);
@@ -175,7 +178,7 @@ export function hitBound(P, limits, end = null, goal = 0) {
       for (let j = 0; j < J; j++) {
         const k = row * J + j;
         const tail = canEnd(k) ? Math.max(0, value[next[k]]) : value[next[k]];
-        const gain = tail + unit * hits[k] - prices[kind[j]];
+        const gain = tail + unit * points[k] - prices[kind[j]];
         if (gain > best) {
           best = gain;
           pick = j;
@@ -203,18 +206,18 @@ export function hitBound(P, limits, end = null, goal = 0) {
       const j = choice[row];
       excess[kind[j]]++;
       const k = row * J + j;
-      count += hits[k];
+      count += points[k];
       if (canEnd(k) && value[next[k]] <= 0) break;
       row = next[k];
     }
     if (excess.every((n) => n <= 0) && count >= Math.floor(upper)) break;
-    samples.push({ excess, cost: M - count });
-    const suggestion = pricesFor(samples, M + 1);
-    if (!suggestion || upper + suggestion.upper - M < 1e-7) break;
+    samples.push({ excess, cost: most - count });
+    const suggestion = pricesFor(samples, most + 1);
+    if (!suggestion || upper + suggestion.upper - most < 1e-7) break;
     prices = suggestion.prices;
   }
   const weights = chosen.map((p) => Math.round(p * SCALE));
-  return { weights, value, top: run(weights, SCALE), unit: SCALE, end, canEnd };
+  return { weights, value, points, worth, top: run(weights, SCALE), unit: SCALE, end, canEnd };
 }
 
 // For a long full-range plan a single bound can mix a cheap early finish
@@ -224,7 +227,8 @@ export function hitBound(P, limits, end = null, goal = 0) {
 // Each choice of prices is safe, so keep the tightest bound per edge.
 export function finishBounds(P, prices, limits) {
   const { rows, root, J, hits, next, budget, kind } = P;
-  const end = new Uint16Array(rows * J).fill(65535);
+  const { points } = prices;
+  const end = new Uint32Array(rows * J).fill(0xffffffff);
   const score = new Float64Array(rows);
   let upper;
   for (const factor of [0, 1, 1.5, 2]) {
@@ -236,7 +240,7 @@ export function finishBounds(P, prices, limits) {
     for (let row = root; row < rows; row++) {
       for (let j = 0; j < J; j++) {
         const k = row * J + j;
-        const gain = score[row] + SCALE * hits[k] - weights[kind[j]];
+        const gain = score[row] + SCALE * points[k] - weights[kind[j]];
         if (gain > score[next[k]]) score[next[k]] = gain;
         if (hits[k]) {
           end[k] = Math.max(0, Math.min(end[k], Math.floor(gain / SCALE)));
@@ -246,6 +250,26 @@ export function finishBounds(P, prices, limits) {
     }
   }
   return { end, upper };
+}
+
+// With "Reach farther", more targets can be worth fewer points. If every
+// target gave `extra` points on top, hitBound would still limit the sum,
+// and taking them off again leaves a bound for each number of targets.
+export function countBounds(P, limits) {
+  const { worth, hits } = P;
+  const bounds = [-6, -4, -2, -1, 0, 1, 2, 4, 8, 15, 30, 60, 150].filter((extra) => worth + extra > 0).map((extra) => {
+    const points = P.points.map((n, k) => n + extra * hits[k]);
+    return { extra, ...hitBound(P, limits, null, 0, points, worth + extra) };
+  });
+  const least = (measure) => bounds.reduce((a, b) => (measure(b) < measure(a) ? b : a));
+  const pointsOf = ({ top, unit, extra }, count) => Math.floor(top / unit - extra * count);
+  return {
+    // The most points that this many targets can be worth, and its bound.
+    guide: (count) => least((bound) => pointsOf(bound, count)),
+    most: (count) => Math.min(worth * count, ...bounds.map((bound) => pointsOf(bound, count))),
+    // The bound that leaves the least room, in targets, above `need`.
+    tightest: (count, need) => least((bound) => (pointsOf(bound, count) - need) / bound.worth),
+  };
 }
 
 // If the full search reaches a limit before finding a maximum-count

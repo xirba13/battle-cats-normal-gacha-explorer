@@ -51,14 +51,16 @@ test("the base must be a normal-ticket banner and defaults to automatic", () => 
   for (const id of ["any", "lt", "__proto__", "nope"]) assert.equal(parseHash(`#base=${id}`).base, "");
 });
 
-test("more base draws is the default and fewer total tickets round-trips", () => {
+test("more base draws is the default and the other preferences round-trip", () => {
   const st = { ...emptyState(), banners: ["np", "ce"] };
   assert.equal(st.priority, "base");
   assert.equal(buildHash(st), "#t=0.0.0&b=np,ce");
   assert.equal(parseHash("#priority=nope").priority, "base");
-  const fewer = { ...st, priority: "tickets" };
-  assert.equal(buildHash(fewer), "#t=0.0.0&b=np,ce&priority=tickets");
-  assert.deepEqual(parseHash(buildHash(fewer)), fewer);
+  for (const priority of ["reach", "tickets"]) {
+    const other = { ...st, priority };
+    assert.equal(buildHash(other), `#t=0.0.0&b=np,ce&priority=${priority}`);
+    assert.deepEqual(parseHash(buildHash(other)), other);
+  }
 });
 
 test("links with retired options preserve the rest of the inputs", () => {

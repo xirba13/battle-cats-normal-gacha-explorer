@@ -4,6 +4,7 @@
 // Base banner as the app defaults it (Normal+ when it's picked).
 import { DEFAULTS, findPaths } from "../src/engine/search.js";
 import { baseBannerId, pathRewards } from "../src/derive.js";
+import { PRIORITIES } from "../src/urlstate.js";
 
 const SEED = 3141592653;
 const SCENARIOS = [
@@ -22,7 +23,7 @@ const SCENARIOS = [
 ];
 
 const budget = Number(process.argv[2]) || DEFAULTS.timeBudgetMs;
-const priority = process.argv[3] === "tickets" ? "tickets" : "base";
+const priority = PRIORITIES.includes(process.argv[3]) ? process.argv[3] : PRIORITIES[0];
 console.log("Preference:", priority);
 for (const [name, bannerIds, tickets, targets, seed = SEED, lastItem = "cat-energy"] of SCENARIOS) {
   const t0 = performance.now();

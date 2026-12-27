@@ -198,11 +198,13 @@ test("other tabs, draft inputs and passive display changes cannot overwrite the 
 });
 
 test("reopening preserves the preference, checked steps and exact remaining rolls", () => {
-  const st = click(start({ ...mixed, priority: "tickets" }), 1);
-  const loaded = reopen(st);
-  assert.deepEqual(loaded, st);
-  assert.deepEqual(replay(loaded), replay(st));
-  assert.deepEqual(completedRuns(loaded), completedRuns(st));
+  for (const priority of ["reach", "tickets"]) {
+    const st = click(start({ ...mixed, priority }), 1);
+    const loaded = reopen(st);
+    assert.deepEqual(loaded, st);
+    assert.deepEqual(replay(loaded), replay(st));
+    assert.deepEqual(completedRuns(loaded), completedRuns(st));
+  }
 });
 
 test("saved routes from the previous planner replay even with retired link options", () => {

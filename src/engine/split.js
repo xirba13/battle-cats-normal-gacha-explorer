@@ -1,14 +1,21 @@
-import { BANNER_CHANGE, finishBounds, guidedDraws, hitBound, lowerBound, suffixBounds } from "./bounds.js";
+import { BANNER_CHANGE, countBounds, finishBounds, guidedDraws, hitBound, lowerBound, suffixBounds } from "./bounds.js";
 
 // Ordered criteria after maximizing hits. A non-target normal draw off
 // the base costs more than any number of Lucky/Lucky G steering rolls.
 // Each manual banner change starts a new step. With a base preference,
 // minimize steps before automatic rerolls. Fewer total tickets keeps the
-// combined count of banner changes and automatic rerolls.
+// combined count of banner changes and automatic rerolls. Reach farther
+// ranks like the base preference once the number of targets is settled.
 export function priorities(preferBase, detours, baseDraws, total, bannerChanges, trackSwitches, duplicates, skippedRows) {
   return preferBase
     ? [detours, -baseDraws, bannerChanges, trackSwitches, duplicates, skippedRows, total]
     : [detours, total, bannerChanges + duplicates, -baseDraws];
+}
+
+// The most a plan can cost: T - 1 banner changes and T rerolled draws.
+export function costLimits(preferBase, budget) {
+  const T = budget[0] + budget[1] + budget[2];
+  return [...budget, ...priorities(preferBase, budget[0], 0, T, T - 1, T, T, 2 * T)];
 }
 
 export function compareCosts(a, b, start = 0) {
@@ -22,7 +29,7 @@ export function compareCosts(a, b, start = 0) {
 const UNREACHABLE = 65535;
 const MAX_DISTANCES = 12_000_000;
 const MAX_NODES = 100_000;
-const STOP = Symbol("search limit");
+export const STOP = Symbol("search limit");
 
 export function makeGraph(P) {
   const { reach, track, M, T, J, targets } = P;
@@ -34,14 +41,16 @@ export function makeGraph(P) {
   }
   const next = new Uint32Array(rows * J);
   const hits = new Uint8Array(rows * J);
+  const points = P.farther ? new Int16Array(rows * J) : hits;
   const dupe = new Uint8Array(rows * J);
   const flips = new Uint8Array(rows * J);
   const skips = new Uint8Array(rows * J);
   const upper = new Uint16Array(rows);
+  const at = new Uint32Array(rows);
   for (let i = ids.length - 1; i >= 0; i--) {
     const row = ids[i];
     if (!row) continue;
-    const m = Math.floor(i / width);
+    const m = at[row] = Math.floor(i / width);
     const cells = track.cells[m];
     const slot = i % width;
     const key = slot ? cells[slot - 1].item : "";
@@ -54,13 +63,14 @@ export function makeGraph(P) {
       const dest = m + 2 + extra;
       next[k] = ids[dest * width + slotOf(dest, item)] ?? 0;
       hits[k] = +targets.has(item);
+      if (P.farther) points[k] = hits[k] ? P.worth : -(P.kind[j] === 0 && j !== P.base);
       dupe[k] = reroll ? 1 : 0;
       flips[k] = extra & 1;
       skips[k] = (dest >> 1) - (m >> 1) - 1;
       upper[row] = Math.max(upper[row], hits[k] + upper[next[k]]);
     }
   }
-  return { rows, next, hits, dupe, flips, skips, upper, root: ids[slotOf(0, P.lastItem)] };
+  return { rows, next, hits, points, dupe, flips, skips, upper, at, root: ids[slotOf(0, P.lastItem)] };
 }
 
 // For each state, store the least draws needed for upper[row] - d hits,
@@ -88,11 +98,12 @@ function distances(P, earlier) {
 
 // Only keep positions that can still achieve the requested goal. Bound
 // the number of draws and each ticket count on the way in. Different
-// prefixes may reach the same (row, remaining hits) node.
-function build(P, dist, goal, prices, limits) {
+// prefixes may reach the same (row, remaining hits) node. The whole route
+// has to be worth at least `need` points.
+function build(P, dist, goal, need, prices, limits) {
   const { rows, root, upper, next, hits, dupe, J, order, T, kind, budget } = P;
-  const { weights, value, top, unit } = prices;
-  const slack = top - goal * unit;
+  const { weights, value, points, top, unit } = prices;
+  const slack = top - need * unit;
   const levels = new Array(rows);
   const nodes = [];
   function state(row, h, prev, from, spend, room) {
@@ -142,10 +153,10 @@ function build(P, dist, goal, prices, limits) {
         if (v.lo[ticket] >= budget[ticket]) continue;
         const k = v.row * J + j;
         const h = v.h - hits[k];
-        if (!h && prices.end && prices.end[k] < goal) continue;
+        if (!h && prices.end && prices.end[k] < need) continue;
         // A prefix that gives up more than the slack in the priced
         // upper bound cannot finish this many targets within budget.
-        const gain = hits[k] * unit - weights[ticket] + (h ? value[next[k]] : 0);
+        const gain = points[k] * unit - weights[ticket] + (h ? value[next[k]] : 0);
         const room = v.room - (value[v.row] - gain);
         if (room < 0) continue;
         const dest = h ? state(next[k], h, j, v, ticket, room) : null;
@@ -227,10 +238,11 @@ function match(P, nodes, bounds, certificates, limits, strategy = "exact") {
 // bounds together. If a bound is too optimistic, try the next integer.
 // A feasible witness for the preceding criteria gives a safe upper bound
 // for binary search. Loosening a criterion always recomputes later bounds.
-function solve(P, nodes, limits) {
+// `max` can allow fewer detours than the tickets do, and `least` is a
+// proven minimum of them.
+function solve(P, nodes, limits, max, least) {
   const bounds = P.budget.slice();
   const certificates = [];
-  const max = P.maxCosts;
   const mixed = P.T >= 1000 && P.budget.filter(Boolean).length > 1;
   const tryBounds = () => match(P, nodes, bounds, certificates, limits);
   while (true) {
@@ -238,6 +250,7 @@ function solve(P, nodes, limits) {
     while (bounds.length < max.length) {
       const cut = lowerBound(P, nodes, bounds, limits);
       if (!cut) return null; // no complete path even without ticket limits
+      if (bounds.length === 3) cut.minimum = Math.max(cut.minimum, least);
       if (cut.minimum > max[bounds.length]) {
         feasible = false;
         break;
@@ -298,50 +311,111 @@ function solve(P, nodes, limits) {
   }
 }
 
-export function optimum(P, floor, { maxLabels, expired, onSteps }) {
+// `first` is the best plan so far: its number of targets, and its points.
+export function optimum(P, first, { maxLabels, expired, onSteps }) {
   let best, prices;
+  let upper = P.upper[P.root];
   const limits = {
-    max: maxLabels, entries: 0, nodes: 0, onSteps,
+    max: maxLabels, entries: 0, nodes: 0, detours: Infinity, onSteps,
     check() { if (expired()) throw STOP; },
     record(route) {
-      if (P.budget.some((b, k) => route.used[k] > b)) return;
+      if (P.budget.some((b, k) => route.used[k] > b) || route.used[3] > limits.detours) return;
       if (!best || compareCosts(route.used, best.used, 3) < 0) best = route;
     },
   };
   const columns = [];
-  let upper = P.upper[P.root];
+
+  const finishesOf = (bound) => (bound.finishes ??=
+    P.fullRange && bound.weights.some(Boolean) ? finishBounds(P, bound, limits) : { end: null, upper: Infinity });
+
+  // The best route with exactly `goal` targets, worth at least `need`, in
+  // the order that `Q` ranks them.
+  function attempt(goal, need, bound, Q = P, max = Q.maxCosts, least = 0) {
+    limits.check();
+    const { end } = finishesOf(bound);
+    prices = end ? hitBound(P, limits, end, need, bound.points, bound.worth) : bound;
+    if (prices.top < need * prices.unit) return null;
+    // Extra distance bounds help in full-range searches. If the
+    // table would be too large the priced bound still applies.
+    const deficit = P.upper[P.root] - goal;
+    if (P.fullRange && (deficit + 1) * P.rows <= MAX_DISTANCES) {
+      while (columns.length <= deficit) {
+        limits.check();
+        distances(P, columns);
+      }
+    }
+    if (columns[deficit] && columns[deficit][P.root] > P.T) return null;
+    const nodes = build(Q, columns, goal, need, prices, limits);
+    return nodes.length ? solve(Q, nodes, limits, max, least) : null;
+  }
+
+  // "Reach farther" leaves out targets that cost too many detours. Settle
+  // the number of targets and its fewest detours first. For the same
+  // points, more targets win. Looking for few tickets as well leads there
+  // sooner than the ranking itself. One hard proof must not use up the
+  // effort for the others, or for the rest.
+  function farthest() {
+    let { count, points } = first;
+    let improved = null;
+    const improve = (goal, route) => {
+      improved = route;
+      count = goal;
+      points = P.worth * goal - route.used[3];
+    };
+    const bounds = P.bounds ??= countBounds(P, limits);
+    const need = (n) => points + +(n <= count);
+    const possible = (n) => bounds.most(n) >= need(n);
+    const plan = (goal, need, Q, least) => {
+      const bound = bounds.tightest(goal, need);
+      const max = Q.maxCosts.slice();
+      max[3] = limits.detours = P.worth * goal - need;
+      limits.nodes = 0;
+      return attempt(goal, need + bound.extra * goal, bound, Q, max, least);
+    };
+    const fewest = { ...P, preferBase: false, maxCosts: costLimits(false, P.budget) };
+    let open = Array.from({ length: upper }, (_, i) => i + 1)
+      .sort((a, b) => bounds.most(b) - bounds.most(a) || b - a);
+    let unproven = [];
+    let tooBig = 0;
+    while ((open = open.filter(possible)).length) {
+      upper = Math.max(count, ...open, ...unproven);
+      const goal = open.shift();
+      limits.max = limits.entries + maxLabels / 10;
+      best = null;
+      try {
+        const route = plan(goal, need(goal), fewest);
+        if (route) improve(goal, route);
+      } catch (error) {
+        // If the graphs of two goals are too big, the others are as well.
+        tooBig += +(limits.nodes > MAX_NODES);
+        if (error !== STOP || expired() || tooBig > 1) throw error;
+        if (best) improve(goal, best);
+        unproven.push(goal);
+      }
+      unproven = unproven.filter(possible);
+    }
+    upper = Math.max(count, ...unproven);
+    if (unproven.length) limits.onSteps = null;
+    limits.max = limits.entries + maxLabels;
+    best = improved;
+    const route = count && plan(count, points, P, P.worth * count - points);
+    return { draws: route ? route.draws : [], exact: !unproven.length, entries: limits.entries, upper };
+  }
+
   try {
-    const initial = hitBound(P, limits);
-    const finishes = !P.preferBase && initial.weights.some(Boolean) ? finishBounds(P, initial, limits) : null;
-    upper = Math.min(upper, Math.floor(initial.top / initial.unit), finishes?.upper ?? Infinity);
-    for (let goal = upper; goal >= Math.max(1, floor); goal--) {
-      limits.check();
-      prices = finishes ? hitBound(P, limits, finishes.end, goal) : initial;
-      if (prices.top < goal * prices.unit) {
-        upper = goal - 1;
-        continue;
-      }
-      // Extra distance bounds help in full-range searches. If the
-      // table would be too large the priced bound still applies.
-      const deficit = P.upper[P.root] - goal;
-      if (!P.preferBase && (deficit + 1) * P.rows <= MAX_DISTANCES) {
-        while (columns.length <= deficit) {
-          limits.check();
-          distances(P, columns);
-        }
-      }
-      if (!columns[deficit] || columns[deficit][P.root] <= P.T) {
-        const nodes = build(P, columns, goal, prices, limits);
-        const plan = nodes.length ? solve(P, nodes, limits) : null;
-        if (plan) return { draws: plan.draws, exact: true, entries: limits.entries, upper: goal };
-      }
+    if (P.farther) return farthest();
+    const bound = hitBound(P, limits);
+    upper = Math.min(upper, Math.floor(bound.top / bound.unit), finishesOf(bound).upper);
+    for (let goal = upper; goal >= Math.max(1, first.count); goal--) {
+      const route = attempt(goal, goal, bound);
+      if (route) return { draws: route.draws, exact: true, entries: limits.entries, upper: goal };
       upper = goal - 1;
     }
   } catch (error) {
     if (error !== STOP) throw error;
   }
   let draws = best?.draws ?? [];
-  if (!best && upper > floor && prices && prices.top >= upper * prices.unit) {
+  if (!P.farther && !best && upper > first.count && prices && prices.top >= upper * prices.unit) {
     draws = guidedDraws(P, prices, upper);
   }
   return { draws, exact: upper === 0, entries: limits.entries, upper, minSteps: limits.minSteps };

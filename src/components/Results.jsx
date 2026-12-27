@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { BANNER_BY_ID, TICKETS, TICKET_KEYS, UPGRADES_PER_RARE_TICKET, itemName } from "../engine/banners.js";
+import { BANNER_BY_ID, DETOUR_LIMIT, TICKETS, TICKET_KEYS, UPGRADES_PER_RARE_TICKET, itemName } from "../engine/banners.js";
 import { positionLabel } from "../engine/track.js";
 import { baseBannerId, groupSteps, pathRewards, planRuns, ticketText, ticketsLeft } from "../derive.js";
 
@@ -96,6 +96,7 @@ export function PathList({ search, remaining, st, banners, planOptions, pathInde
   const [expandedKey, setExpandedKey] = useState(null);
   const { status, error } = search;
   const result = remaining ? { paths: [remaining] } : search.result;
+  const farther = st.priority === "reach";
   if (!remaining && status === "error") return <p className="error">Search failed: {error}</p>;
   if (!result) return <p className="muted">Searching…</p>;
   const { paths, exact, stats } = result;
@@ -110,16 +111,18 @@ export function PathList({ search, remaining, st, banners, planOptions, pathInde
     );
   }
   if (!paths.length) {
-    return <p className="muted">{exact
-      ? "No path reaches a selected item within this range and ticket budget."
-      : "Search limit reached before finding a plan. Try fewer banners or a smaller ticket budget."}</p>;
+    return <p className="muted">{!exact
+      ? "Search limit reached before finding a plan. Try fewer banners or a smaller ticket budget."
+      : farther
+        ? `No path gets a selected item with your tickets, using at most ${DETOUR_LIMIT} normal tickets on other banners to get there.`
+        : "No path reaches a selected item within this range and ticket budget."}</p>;
   }
   let note;
   if (exact) note = `Top plan proven optimal in ${stats.ms} ms.`;
   else if (!remaining && paths[0].verified && stats.minSteps === paths[0].ease.runs && stats.upper === paths[0].appearances) {
     note = `The top plan achieves the best target and ${BANNER_BY_ID[baseBannerId(st)].name} counts in the fewest steps. The search limit left room to improve automatic jumps.`;
   } else if (!remaining && paths[0].verified && stats.upper === paths[0].appearances) {
-    note = "The top plan gets the most targets possible in range. The search reached its limit before proving the best route.";
+    note = `The top plan gets the most targets ${farther ? "this preference allows" : "possible in range"}. The search reached its limit before proving the best route.`;
   } else if (!remaining) {
     note = `Best plan found in ${(stats.ms / 1000).toFixed(1)} s. The search reached its limit, so a better plan may exist.`;
   }

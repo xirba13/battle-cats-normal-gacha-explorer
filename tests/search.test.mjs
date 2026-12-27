@@ -3,16 +3,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { BANNER_BY_ID } from "../src/engine/banners.js";
+import { BANNER_BY_ID, DETOUR_LIMIT } from "../src/engine/banners.js";
+import { finishBounds, hitBound } from "../src/engine/bounds.js";
 import { pathEase, pathRewards, planRuns, replayBanners } from "../src/engine/plan.js";
+import { reachRoutes } from "../src/engine/reach.js";
 import { advance } from "../src/engine/rng.js";
 import { outcome, positionLabel, rollCell } from "../src/engine/track.js";
-import { findPaths, verifyPath } from "../src/engine/search.js";
+import { findPaths, prepare, verifyPath } from "../src/engine/search.js";
+import { optimum } from "../src/engine/split.js";
 
-function score(priority, hits, detours, base, total, bannerChanges, trackSwitches, duplicates, skipped) {
-  return priority === "tickets"
-    ? [-hits, detours, total, bannerChanges + duplicates, -base]
-    : [-hits, detours, -base, bannerChanges, trackSwitches, duplicates, skipped, total];
+function score(priority, hits, detours, base, total, bannerChanges, trackSwitches, duplicates, skipped, limit = DETOUR_LIMIT) {
+  if (priority === "tickets") return [-hits, detours, total, bannerChanges + duplicates, -base];
+  const rest = [-base, bannerChanges, trackSwitches, duplicates, skipped, total];
+  return priority === "reach" ? [detours - limit * hits, -hits, ...rest] : [-hits, detours, ...rest];
 }
 
 function compare(a, b) {
@@ -20,7 +23,7 @@ function compare(a, b) {
   return 0;
 }
 
-function bruteForce({ seed, lastItem, bannerIds, tickets, targets, baseBannerId, priority }) {
+function bruteForce({ seed, lastItem, bannerIds, tickets, targets, baseBannerId, priority = "base" }, limit = DETOUR_LIMIT) {
   // Break perfect ties by staying on the base as late as possible.
   const banners = bannerIds.map((id) => BANNER_BY_ID[id])
     .sort((a, b) => +(b.id === baseBannerId) - +(a.id === baseBannerId));
@@ -28,10 +31,11 @@ function bruteForce({ seed, lastItem, bannerIds, tickets, targets, baseBannerId,
   const draws = [];
   const usable = banners.filter((b) => tickets[b.ticket] > 0);
   const preferBase = priority !== "tickets" && usable.length > 1 && usable.some((b) => b.id === baseBannerId);
+  const order = preferBase ? priority : "tickets";
   const lastRow = [...new Set(usable.map((b) => b.ticket))].reduce((n, k) => n + tickets[k], 0);
   let best;
   function walk(state, last, hits, detours, base, bannerChanges, trackSwitches, duplicates, m) {
-    if (preferBase && (m >> 1) >= lastRow) return;
+    if (order === "base" && (m >> 1) >= lastRow) return;
     for (const b of banners) {
       if (used[b.ticket] >= (tickets[b.ticket] || 0)) continue;
       const o = outcome(rollCell(state, b), last);
@@ -44,10 +48,9 @@ function bruteForce({ seed, lastItem, bannerIds, tickets, targets, baseBannerId,
       const rerolls = duplicates + +o.rerolled;
       used[b.ticket]++;
       draws.push(b.id);
-      if (hit) {
+      if (hit && (order !== "reach" || away <= limit * count)) {
         const skipped = ((m + o.advance) >> 1) - draws.length;
-        const key = score(preferBase ? "base" : "tickets", count, away, onBase, draws.length,
-          manual, flips, rerolls, skipped);
+        const key = score(order, count, away, onBase, draws.length, manual, flips, rerolls, skipped, limit);
         if (!best || compare(key, best.key) < 0) best = { key, draws: draws.slice() };
       }
       let next = state;
@@ -61,10 +64,10 @@ function bruteForce({ seed, lastItem, bannerIds, tickets, targets, baseBannerId,
   return best;
 }
 
-function resultScore(input, p) {
+function resultScore(input, p, limit) {
   return score(input.baseBannerId ? input.priority : "tickets", p.appearances, p.ease.detours,
     p.tickets.normal - p.ease.offBase, p.steps.length, p.ease.runs - 1,
-    p.ease.trackSwitches, p.ease.duplicates, p.ease.skippedRows);
+    p.ease.trackSwitches, p.ease.duplicates, p.ease.skippedRows, limit);
 }
 
 const CASES = [
@@ -84,16 +87,18 @@ const CASES = [
 ];
 const SEEDS = [3141592653, 2718281828, 12345, 987654321, 42, 4000000007];
 
-test("both preferences match exhaustive search including the last safe departure from the base", () => {
+test("all preferences match exhaustive search including the last safe departure from the base", () => {
   let compared = 0;
-  for (const priority of ["base", "tickets"]) {
+  let without = 0;
+  // Short tracks rarely need ten detours, so try smaller limits as well.
+  for (const [priority, limit] of [["base"], ["tickets"], ["reach"], ["reach", 2], ["reach", 1]]) {
     for (const seed of SEEDS) {
       for (const c of CASES) {
         for (const lastItem of ["", "30k-xp", "catamin-a"]) {
           const input = { ...c, seed, lastItem, priority };
-          const expected = bruteForce(input);
-          const res = findPaths(input, { now: () => 0 });
-          const where = JSON.stringify(input);
+          const expected = bruteForce(input, limit);
+          const res = findPaths(input, { now: () => 0, detourLimit: limit ?? DETOUR_LIMIT });
+          const where = `${JSON.stringify(input)} ${limit}`;
           assert.equal(res.exact, true, where);
           if (!expected) {
             assert.equal(res.paths.length, 0, where);
@@ -101,14 +106,16 @@ test("both preferences match exhaustive search including the last safe departure
           }
           const top = res.paths[0];
           assert.ok(top.verified && verifyPath(input, top).ok, where);
-          assert.deepEqual(resultScore(input, top), expected.key, where);
+          assert.deepEqual(resultScore(input, top, limit), expected.key, where);
           assert.deepEqual(top.steps.map((s) => s.banner), expected.draws, where);
           compared++;
+          if (limit === 1 && expected.key[1] !== bruteForce({ ...input, priority: "tickets" }).key[0]) without++;
         }
       }
     }
   }
-  assert.ok(compared > 250, `compared ${compared} cases`);
+  assert.ok(compared > 800, `compared ${compared} cases`);
+  assert.ok(without > 5, `the limit must leave out some targets (${without})`);
 });
 
 const dark = {
@@ -495,4 +502,99 @@ test("the biggest inputs stay within the time budget", () => {
   assert.ok(ms < 4000, `took ${Math.round(ms)} ms`);
   assert.equal(res.exact, false);
   assert.ok(res.paths.length > 0 && res.paths.every((p) => p.verified));
+});
+
+const points = (p) => DETOUR_LIMIT * p.appearances - p.ease.detours;
+
+test("Reach farther takes a target that costs ten detours and leaves out one that costs eleven", () => {
+  for (const [seed, first, second, detours] of [[5334, "16A", "43B", 10], [12633, "13B", "45B", 11]]) {
+    const input = { ...dark, seed, bannerIds: ["np", "ce"], tickets: { normal: 40 } };
+    const [all, some] = ["tickets", "reach"].map((priority) => findPaths({ ...input, priority }));
+    assert.ok(all.exact && some.exact);
+    assert.deepEqual(hitPositions(all.paths[0]), [first, second]);
+    assert.equal(all.paths[0].ease.detours, detours);
+    assert.deepEqual(hitPositions(some.paths[0]), detours <= DETOUR_LIMIT ? [first, second] : [first]);
+    // The exact search has to see that by itself, given only the first one.
+    const alone = optimum(prepare({ ...input, priority: "reach" }), { count: 1, points: 10 }, { maxLabels: 100_000, expired: () => false });
+    assert.deepEqual([alone.exact, alone.upper], [true, detours <= DETOUR_LIMIT ? 2 : 1]);
+  }
+  // The only target can be too expensive, too. Then there's no plan.
+  for (const [seed, normal, detours] of [[3547, 25, 11], [318, 160, 15]]) {
+    const lone = { ...dark, seed, bannerIds: ["np", "ce"], tickets: { normal } };
+    assert.equal(findPaths({ ...lone, priority: "tickets" }).paths[0].ease.detours, detours);
+    const { paths, exact } = findPaths({ ...lone, priority: "reach" });
+    assert.deepEqual([paths, exact], [[], true]);
+  }
+});
+
+test("Reach farther gets most of the far targets and keeps nearly all Normal+ draws", () => {
+  const input = { ...dark, seed: 42, bannerIds: ["np", "ce", "lt"], tickets: { normal: 200, lucky: 600 } };
+  const [base, reach, tickets] = ["base", "reach", "tickets"].map((priority) => {
+    const res = findPaths({ ...input, priority }, { now: () => 0 });
+    assert.ok(res.exact && res.paths.every((p) => p.verified && verifyPath(input, p).ok), priority);
+    const [p] = res.paths;
+    return [p.appearances, p.ease.detours, p.tickets.normal - p.ease.offBase, p.steps.at(-1).pos];
+  });
+  assert.deepEqual(base, [16, 0, 184, "733B"]);
+  assert.deepEqual(reach, [17, 0, 183, "819A"]);
+  assert.deepEqual(tickets, [18, 72, 110, "881B"]);
+});
+
+test("without a base to stay on, Reach farther is the same as Fewer total tickets", () => {
+  for (const change of [{ bannerIds: ["lt", "ltg"], baseBannerId: "", targets: ["catamin-c", "treasure-radar"] }, { bannerIds: ["ce"], baseBannerId: "ce" }]) {
+    const input = { ...dark, ...change, tickets: { normal: 60, lucky: 30, luckyG: 30 } };
+    const [a, b] = ["reach", "tickets"].map((priority) => findPaths({ ...input, priority }));
+    assert.deepEqual(a.paths, b.paths);
+  }
+});
+
+test("the quick routes of Reach farther are worth as much as the proven plan, or within one target", () => {
+  let same = 0;
+  const seeds = [7, 77, 777, 7777];
+  for (const seed of seeds) {
+    const input = { ...dark, seed, tickets: { normal: 150, lucky: 60, luckyG: 20 }, targets: ["dark-catseye", "uber-rare-catseye"], priority: "reach" };
+    const { paths: [best], exact } = findPaths(input, { now: () => 0 });
+    assert.equal(exact, true);
+    const P = prepare(input);
+    const routes = reachRoutes(P, () => false).map((draws) => replayBanners(
+      { items: input.targets, banners: input.bannerIds }, draws.map((j) => P.banners[j].id), seed, "").steps);
+    assert.ok(routes.length > 1);
+    const quick = Math.max(...routes.map((steps) => points({ appearances: hitPositions({ steps }).length, ease: pathEase(steps, "np") })));
+    assert.ok(quick <= points(best) && quick >= points(best) - DETOUR_LIMIT, `seed ${seed}: ${quick} of ${points(best)}`);
+    same += +(quick === points(best));
+  }
+  assert.ok(same >= seeds.length - 1, `only ${same} of ${seeds.length} are the best`);
+});
+
+test("Reach farther copes with thousands of tickets of each kind, even when the time runs out", () => {
+  const input = { ...dark, seed: 2718281828, tickets: { normal: 8000, lucky: 2000, luckyG: 9999 }, priority: "reach" };
+  const t0 = performance.now();
+  const res = findPaths(input, { timeBudgetMs: 5000 });
+  assert.ok(performance.now() - t0 < 9000, "the time limit must hold");
+  const [p] = res.paths;
+  assert.ok(res.paths.every((q) => q.verified && verifyPath(input, q).ok));
+  // The base preference gets 383 targets with 7606 Normal+ draws here, and
+  // Fewer total tickets 444 targets with 6630.
+  assert.ok(p.appearances >= 436 && p.appearances <= res.stats.upper, `${p.appearances} targets`);
+  assert.ok(p.ease.detours <= 30, `${p.ease.detours} detours`);
+  assert.ok(p.tickets.normal - p.ease.offBase >= 7500, "nearly all normal tickets stay on the base");
+  assert.ok(p.ease.runs < 2800, `${p.ease.runs} steps`);
+  // Without any time at all, it's still a valid answer and never a proof.
+  let now = 0;
+  const hurried = findPaths(input, { now: () => now++, timeBudgetMs: 1 });
+  assert.equal(hurried.exact, false);
+  assert.ok(hurried.paths.every((q) => q.verified));
+});
+
+test("the bounds of Reach farther hold for plans worth more than 65,535 points", () => {
+  const input = {
+    ...dark, seed: 7, bannerIds: ["np", "ce"], tickets: { normal: 9999 }, priority: "reach",
+    targets: ["10k-xp", "30k-xp", "special-catseye", "rare-catseye"],
+  };
+  const [p] = findPaths(input, { now: () => 0 }).paths;
+  assert.ok(p.verified && points(p) > 65535);
+  const P = prepare(input);
+  const limits = { check() {} };
+  const { end, upper } = finishBounds(P, hitBound(P, limits), limits);
+  assert.ok(upper >= points(p) && Math.max(...end.filter((n, k) => P.hits[k])) >= points(p));
 });

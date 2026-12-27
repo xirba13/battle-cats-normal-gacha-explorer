@@ -124,9 +124,14 @@ export function normalBase(ids, preferred) {
 }
 
 export function baseRowLimit(usable, tickets, priority) {
-  if (priority === "tickets" || usable.length < 2 || !usable.some((b) => b.ticket === "normal")) return null;
+  if (priority === "reach" || priority === "tickets") return null;
+  if (usable.length < 2 || !usable.some((b) => b.ticket === "normal")) return null;
   return tickets;
 }
+
+// With "Reach farther", the most detours that one more target may cost. A
+// detour is a normal ticket for a non-target draw away from the base.
+export const DETOUR_LIMIT = 10;
 
 export const UPGRADES_PER_RARE_TICKET = 5;
 

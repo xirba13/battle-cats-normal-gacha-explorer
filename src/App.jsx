@@ -358,7 +358,7 @@ function Tracker({ st, update, setNotice, saved, persist }) {
                   <Appearances appearances={inRange} banners={derived.banners} chances={chances} path={path} onJump={jumpTo} />
                   {inRange.length < appearances.length && (
                     <p className="small muted">
-                      Some targets are past row {rowLimit}. Choose <b>Fewer total tickets</b> to include positions reached by skipping rows.
+                      Some targets are past row {rowLimit}. Choose <b>Reach farther</b> or <b>Fewer total tickets</b> to include positions reached by skipping rows.
                     </p>
                   )}
                   <h4>Best paths</h4>

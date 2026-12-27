@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { findPaths } from "../src/engine/search.js";
 import { followThrough, planRuns, remainingPlan, replayBanners } from "../src/engine/plan.js";
 import { baseBannerId, deriveTracker } from "../src/derive.js";
-import { parseHash } from "../src/urlstate.js";
-import { exportPlan, planFileName, planText } from "../src/exportPlan.js";
+import { PRIORITIES, parseHash } from "../src/urlstate.js";
+import { PLAN_FORMAT, exportPlan, planFileName, planText } from "../src/exportPlan.js";
 
 const SITE = "https://example.test/";
 const mixed = parseHash("#s=42&t=30.8.5&b=np,ce,lt,ltg&i=dark-catseye,uber-rare-catseye,catamin-c,treasure-radar");
@@ -36,10 +36,16 @@ test("every exported draw matches an independent replay, rerolls included", () =
   assert.ok(rerolls > 0, "the sample must cover duplicates");
 });
 
-test("the link reopens the same inputs", () => {
-  const plan = exportPlan({ ...mixed, tab: "help" }, search(mixed)[0], SITE);
-  assert.ok(plan.link.startsWith(`${SITE}#`));
-  assert.deepEqual(parseHash(plan.link.slice(SITE.length)), mixed);
+test("the link reopens the same inputs, whatever the preference", () => {
+  for (const priority of PRIORITIES) {
+    const st = { ...mixed, priority };
+    const [path] = search(st);
+    const plan = exportPlan({ ...st, tab: "help" }, path, SITE);
+    assert.ok(plan.link.startsWith(`${SITE}#`));
+    assert.deepEqual(parseHash(plan.link.slice(SITE.length)), st);
+    assert.equal(plan.draws.filter((d) => d.target).length, path.appearances);
+    assert.deepEqual([plan.format, plan.version], [PLAN_FORMAT, 1]); // what the clicker can read
+  }
 });
 
 test("a plan in progress exports only the draws still to roll", () => {

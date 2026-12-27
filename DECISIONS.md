@@ -75,23 +75,48 @@ The default base is Normal+, then Normal, then the first enabled normal-ticket
 banner. An explicit choice wins while it is still enabled. Only ticket kinds
 with usable banners count. For a total budget T, maximizing base draws limits
 the starting position of a target to rows 1 through T on both tracks. It does
-not change any roll or truncate the landing seed. The full-range preference,
-**Fewer total tickets**, allows all reachable positions. A single banner
-always follows its one real sequence.
+not change any roll or truncate the landing seed. The full-range preferences,
+**Reach farther** and **Fewer total tickets**, allow all reachable positions.
+A single banner always follows its one real sequence.
 
 The top route is compared in this order.
 
 1. Maximize copies of any selected item within the chosen range. Stop on the
    last one. Every actual result counts, including re-picks and shared items.
-2. Minimize normal tickets on non-target draws away from the selected base.
-   This favors Lucky and Lucky G steering, even on a different row. It still
-   permits an extra Catseye draw when it unlocks another target.
-3. With the base preference, maximize base draws, then minimize manual
-   banner changes. Only then minimize A/B switches, duplicate rolls, skipped
-   rows and total tickets in that order. The full-range preference minimizes
-   tickets, then the combined change count, then maximizes base draws.
+2. Minimize normal tickets on non-target draws away from the selected base,
+   the detours. This favors Lucky and Lucky G steering, even on a different
+   row. It still permits an extra Catseye draw when it unlocks another target.
+3. With the base preference and **Reach farther**, maximize base draws, then
+   minimize manual banner changes. Only then minimize A/B switches, duplicate
+   rolls, skipped rows and total tickets in that order. **Fewer total
+   tickets** minimizes tickets, then the combined change count, then
+   maximizes base draws.
 4. Visit the base first to settle otherwise identical paths. A later departure
    wins only when the complete suffix can still achieve the same scores.
+
+**Reach farther (from a user of the tool)** weighs the first two against each
+other. Since the clicker makes the draws, they didn't mind banner changes, but
+wanted more Dark Catseyes without losing NP and Rare Tickets. "Use Catseye to
+switch only if there's no other way to get a target" sounds like the answer,
+but it's what **Fewer total tickets** does already. What was missing is a
+limit on the price of a target:
+
+- Every target is worth `DETOUR_LIMIT` (10) points and every detour takes one
+  away. The plan with the most points wins, and for the same points the one
+  with more targets. So another target may cost up to ten detours. Ten draws
+  on Normal+ give about 10 NP and one Rare Ticket.
+- The exact limit hardly matters. Over 84 random inputs with 140 to 2,200
+  tickets, 57% of the further targets cost at most three detours, and 27%
+  more than 30. Limits of 5, 10 and 20 gave nearly the same plans.
+- The cheap ones are a duplicate away. The expensive ones are past the end of
+  the tickets: a Catseye duplicate gains half a row, and with a chance of 1% a
+  Dark Catseye comes up about every 50 rows on two tracks. In a plan with
+  20,000 tickets the last twelve took about 75 detours each.
+- No detours at all would be too strict. With only normal tickets there is no
+  other way to steer, and plans got about half the targets.
+- If no target is worth its detours, there is no plan. Without a base or with
+  a single banner there are no detours to weigh, so the preference is the same
+  as **Fewer total tickets**.
 
 Every nonempty plan has one more step than manual banner changes. The
 combined change count includes each manual change and each duplicate
@@ -142,9 +167,31 @@ consecutive draws of the same banner. Rewards follow the exact draws.
   inconclusive. The proof search uses the full slack. Independently replay
   paths from the original seed and last item, including all ticket costs,
   duplicate advances and final seed. Only verified paths can be followed.
+- **Reach farther** can settle for fewer targets, so first settle their
+  number and the fewest detours, and then the rest of the order. If every
+  target gave X points more, the ticket prices would still bound the sum, and
+  taking X off again for each target leaves a bound for every number of them.
+  A few values of X rule out nearly all numbers. Try the others with the
+  bound that prunes most, and in the order of **Fewer total tickets**, which
+  finds a route much sooner. Each attempt gets a share of the effort, so one
+  hard proof can't use it all up.
+- With thousands of tickets of each kind the exact search can't finish, but
+  the ones who asked for this have that many. `reach.js` builds a plan in a
+  few passes over the track: with a price for every kind of ticket, a
+  backwards pass tells the points ahead of each position after each banner,
+  and a forward pass keeps the four routes that give up the least and use the
+  tickets evenly. The last 150 draws are planned exactly, as that's where a
+  target more or less is decided. A second pass up to the last target saves
+  base draws and banner changes, and others look for targets farther away.
+  Of 150 random inputs with 151 to 1,500 tickets, the exact search could prove
+  134. In 108 of those the quick plan already had the most points, and it was
+  never more than one target behind. With 20,000 tickets, 0.7 seconds on a PC
+  gave the same number of targets as the full 10.
 - `tests/search.test.mjs` enumerates short routes using raw game rolls
   independently of the graph and bounds, including the complete banner
-  order on ties. Long examples cover both preferences and all ticket kinds.
+  order on ties. Long examples cover all preferences and all ticket kinds.
+  **Reach farther** is also compared with smaller limits, as short tracks
+  rarely need ten detours.
 
 ## UI
 
@@ -198,7 +245,8 @@ consecutive draws of the same banner. Rewards follow the exact draws.
   missed a deliberate 150 ms block in the hidden preview pane), which made an
   earlier "no task over 50 ms" claim unreliable. Use timer-gap probes instead.
 - **Inputs** live in the URL hash (`#s=&last=&t=n.l.g&b=&base=&priority=&i=&d=&tab=`).
-  The default preference is omitted. `priority=tickets` selects full range.
+  The default preference is omitted. `priority=reach` and `priority=tickets`
+  select the full range.
   Old links ignore retired settings. Saved routes keep their recorded draws.
   Each run button records all draws through its last step. Its `next` index
   gives the exact next seed, including any re-picks. The history entry

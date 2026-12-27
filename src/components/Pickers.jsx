@@ -1,5 +1,5 @@
 import React from "react";
-import { BANNERS, BANNER_BY_ID, TICKETS, bannerItems, itemName } from "../engine/banners.js";
+import { BANNERS, BANNER_BY_ID, DETOUR_LIMIT, TICKETS, bannerItems, itemName } from "../engine/banners.js";
 import { baseBannerId, formatChance } from "../derive.js";
 import { toggleBanner } from "../urlstate.js";
 
@@ -13,6 +13,18 @@ export function BannerPicker({ st, update, rowLimit }) {
   const normalBanners = BANNERS.filter((b) => b.ticket === "normal" && st.banners.includes(b.id));
   const lucky = BANNERS.filter((b) => b.ticket !== "normal" && st.banners.includes(b.id) && st.tickets[b.ticket] > 0);
   const steering = lucky.map((b) => b.id === "lt" ? "Lucky" : "Lucky G").join(" or ");
+  const elsewhere = normalBanners.length > 1;
+  const hint = () => {
+    if (st.progress?.remaining.length) return "Your saved route stays fixed. Changing this preference starts a new search from your current seed.";
+    if (st.priority === "reach") {
+      return `Skip rows${steering && ` with ${steering}`} to reach more targets, and keep normal tickets on ${base.name}.` +
+        (elsewhere ? ` Each extra target may use up to ${DETOUR_LIMIT} of them on other banners to get there.` : "");
+    }
+    return (st.priority === "tickets"
+      ? "Include targets reached by skipping rows. For equal targets and detours, spend fewer tickets in total."
+      : `Collect the most targets${rowLimit ? ` through row ${rowLimit}` : ""}, then keep as many draws on ${base.name} as possible. For equal results, fewer banner changes win even if the track switches more often.`) +
+      (steering && elsewhere ? ` Use ${steering} to steer before spending normal tickets on non-target draws elsewhere.` : "");
+  };
   return (
     <section className="panel">
       <h3><span className="step">1</span> Banners you can roll</h3>
@@ -32,7 +44,7 @@ export function BannerPicker({ st, update, rowLimit }) {
       {base && st.tickets.normal > 0 && (normalBanners.length > 1 || lucky.length > 0) && (
         <div className="base-options">
           <div className="base-pick">
-            {normalBanners.length > 1 && (
+            {elsewhere && (
               <label>
                 Base banner for normal tickets
                 <select value={base.id} onChange={(e) => update({ base: e.target.value })}>
@@ -46,19 +58,12 @@ export function BannerPicker({ st, update, rowLimit }) {
               Prefer
               <select value={st.priority} aria-describedby="priority-hint" onChange={(e) => update({ priority: e.target.value })}>
                 <option value="base">Maximize {base.name} draws</option>
+                <option value="reach">Reach farther, keep {base.name} draws</option>
                 <option value="tickets">Fewer total tickets</option>
               </select>
             </label>
           </div>
-          <p id="priority-hint" className="small">
-            {st.progress?.remaining.length
-              ? "Your saved route stays fixed. Changing this preference starts a new search from your current seed."
-              : st.priority === "tickets"
-                ? "Include targets reached by skipping rows. For equal targets and detours, spend fewer tickets in total."
-                : `Collect the most targets${rowLimit ? ` through row ${rowLimit}` : ""}, then keep as many draws on ${base.name} as possible. For equal results, fewer banner changes win even if the track switches more often.`}
-            {!st.progress?.remaining.length && steering && normalBanners.length > 1 &&
-              ` Use ${steering} to steer before spending normal tickets on non-target draws elsewhere.`}
-          </p>
+          <p id="priority-hint" className="small">{hint()}</p>
         </div>
       )}
     </section>

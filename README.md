@@ -28,8 +28,9 @@ The tracker saves one plan on this device. The page link shares your inputs.
 
    With several normal-ticket banners, choose a **base banner**. Normal+
    is the default when selected. Choose **Maximize Normal+ draws** to stay
-   on that banner as much as possible, or **Fewer total tickets** to use
-   shortcuts and reach farther targets.
+   on that banner as much as possible, **Reach farther** to get more targets
+   and still keep nearly all of those draws, or **Fewer total tickets** to
+   use every shortcut to the farthest targets.
 2. **Items** — tick what you want (Dark Catseye, Catamin C, Epic Catfruit…).
 3. **Results** — every appearance of those items your tickets can reach (e.g.
    `Dark Catseye: 22A, 56B, 105AR`), and the best paths. Each path starts with
@@ -89,27 +90,42 @@ any draw in the tracker.
 
 ### How paths are ranked
 
-Both preferences collect the most copies of your targets in range, then
-minimize normal tickets spent away from the base on non-target draws.
+All preferences collect the most copies of your targets, then minimize
+detours: normal tickets spent away from the base on non-target draws.
 A Lucky or Lucky G duplicate several rows away can replace a Catseye
-detour. If the only way to collect another target in range requires the
-detour, the target wins. A plan ends on its last target.
+detour. A plan ends on its last target.
 
-| Preference | Range | Remaining tie-breakers, in order |
-| --- | --- | --- |
-| Maximize Normal+ draws (default) | One row on A and B per usable ticket | More base draws, fewer steps, fewer track switches, fewer duplicates, fewer skipped rows, fewer tickets |
-| Fewer total tickets | Every position reachable within the ticket budgets, including jumps | Fewer total tickets, fewer changes, more base draws |
+| Preference | Range | Detours for another target | Remaining tie-breakers, in order |
+| --- | --- | --- | --- |
+| Maximize Normal+ draws (default) | One row on A and B per usable ticket | As many as it takes | More base draws, fewer steps, fewer track switches, fewer duplicates, fewer skipped rows, fewer tickets |
+| Reach farther, keep Normal+ draws | Every position reachable within the ticket budgets, including jumps | At most 10 | The same |
+| Fewer total tickets | Every position reachable within the ticket budgets, including jumps | As many as it takes | Fewer total tickets, fewer changes, more base draws |
 
 Only enabled banners contribute tickets. Each kind counts once. With
 100 normal tickets, 10 Lucky and 10 Lucky G, the default range ends at
-120A and 120B. The other preference can reach farther by taking duplicate
-jumps. Its expanded range can lead to more targets and a longer route.
+120A and 120B. The other preferences can reach farther by taking duplicate
+jumps. Their expanded range can lead to more targets and a longer route.
 With only one usable banner there is just one sequence to follow.
+
+The last few targets are often far past where the tickets would end. To get
+there, **Fewer total tickets** rolls Catseye over and over just for its
+duplicates. **Reach farther** leaves those targets out. For seed `654738322`,
+no last item, 1,000 normal, 1,000 Lucky and 200 Lucky G tickets, targeting
+Dark Catseye on Normal+, Catseye and both Lucky banners:
+
+| Preference | Dark Catseyes | Detours | Normal+ draws | NP from Normal+ | Rare Tickets | Steps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Maximize Normal+ draws | 49 | 2 | 949 | 1,034 | 86 | 105 |
+| Reach farther | 55 | 2 | 943 | 1,028 | 85 | 155 |
+| Fewer total tickets | 56 | 182 | 762 | 814 | 71 | 537 |
+
+The 56th Dark Catseye alone costs 180 detours.
 
 Each **step** is one uninterrupted run on a banner. Only switching banners
 starts another step. A duplicate can switch tracks automatically in the
-middle of a run. For **Maximize Normal+ draws**, a shorter checklist wins
-over fewer automatic switches when targets, detours and base draws tie.
+middle of a run. For **Maximize Normal+ draws** and **Reach farther**, a
+shorter checklist wins over fewer automatic switches when targets, detours
+and base draws tie.
 **Fewer total tickets** still counts both banner changes and duplicates
 as changes. Multiple re-picks on the same draw count once. Both
 `52B → 54A` and `55A → 57A` skip a row. `7A → 8B` changes tracks
@@ -219,6 +235,7 @@ src/
     search.js         # preview, candidate selection and verification
     split.js          # target graph and exact ticket-constrained search
     bounds.js         # shortest-path bounds for pruning ticket balances
+    reach.js          # quick near-best routes for "Reach farther"
     plan.js           # plan replay, groups, progress and rewards
     search.worker.js  # runs the search off the main thread
   urlstate.js         # page link <-> validated inputs

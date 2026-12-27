@@ -1,5 +1,5 @@
 import React from "react";
-import { DATA_SOURCE } from "../engine/banners.js";
+import { DATA_SOURCE, DETOUR_LIMIT } from "../engine/banners.js";
 
 const AMPURI = "https://ampuri.github.io/bc-normal-seed-tracking/";
 
@@ -37,7 +37,8 @@ export default function Instructions() {
         <li>Enter your <b>seed</b>, <b>last item</b> and how many <b>tickets</b> of each kind you have.</li>
         <li>
           Choose the <b>banners</b> available in-game. If several take normal tickets, choose a <b>base banner</b>.
-          Normal+ is the default when you enable it. Pick whether to maximize base draws or use fewer tickets.
+          Normal+ is the default when you enable it. Pick whether to maximize base draws, reach farther or use
+          fewer tickets.
         </li>
         <li><b>Items:</b> tick what you want (e.g. Dark Catseye, Uber Rare Catseye, Catamin C).</li>
         <li>
@@ -90,10 +91,11 @@ export default function Instructions() {
 
       <h3>Which preference should I use?</h3>
       <p>
-        Both collect as many selected items as possible in their range. Every copy counts.
+        All three collect as many selected items as they can. Every copy counts.
         The planner then avoids spending normal tickets on non-target draws away from your base.
         For example, it can use Lucky or Lucky G to switch tracks on a different row instead of
-        rolling extra Catseye capsules. If the extra Catseye rolls are needed for another target, it takes them.
+        rolling extra Catseye capsules. The preferences differ in how far they look, and in what
+        they give up for another target.
       </p>
       <ul>
         <li>
@@ -101,10 +103,19 @@ export default function Instructions() {
           With 100 normal, 10 Lucky and 10 Lucky G tickets enabled, that includes 120A and 120B.
           The planner favors more draws on your base, then fewer steps. With the same number of steps, it
           prefers fewer track switches, then fewer duplicates, fewer skipped rows and fewer tickets.
+          If extra Catseye rolls are needed for another target in that range, it takes them.
           Choosing another base changes which banner gets this preference.
         </li>
         <li>
-          <b>Fewer total tickets</b> includes farther targets reachable by skipping rows.
+          <b>Reach farther, keep Normal+ draws</b> also includes targets reachable by skipping rows. It skips
+          them with duplicates on Lucky, Lucky G and your base, so nearly all your normal tickets still give
+          NP and Rare Tickets. Another target may use up to {DETOUR_LIMIT} normal tickets on non-target draws
+          away from your base. If it takes more, the plan leaves that target out. Those are mostly the last
+          ones, past where your tickets reach otherwise. After that it ranks routes like the first preference.
+        </li>
+        <li>
+          <b>Fewer total tickets</b> includes every target reachable by skipping rows, even if that
+          takes a lot of extra Catseye rolls.
           It favors fewer tickets across all banners, then fewer changes and more base draws. Each banner
           change and each duplicate counts once here.
           An extra target can make this route longer than the Normal+ route.
