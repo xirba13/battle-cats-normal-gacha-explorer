@@ -15,6 +15,7 @@ import { BannerPicker, ItemPicker } from "./components/Pickers.jsx";
 import { Appearances, PathList, Plan } from "./components/Results.jsx";
 import TrackTable from "./components/TrackTable.jsx";
 import Instructions from "./components/Instructions.jsx";
+import capsule from "./icons/capsule.png";
 
 const TABS = [
   { id: "tracker", label: "Tracker" },
@@ -86,7 +87,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="topbar-row">
-          <h1>🍀 Battle Cats Normal Gacha Explorer</h1>
+          <h1><img src={capsule} alt="" /> Battle Cats Normal Gacha Explorer</h1>
           <nav className="tabs">
             {TABS.map((t) => (
               <button key={t.id} className={st.tab === t.id ? "tab active" : "tab"} onClick={() => update({ tab: t.id })}>

@@ -266,6 +266,10 @@ consecutive draws of the same banner. Rewards follow the exact draws.
   the save. Explicit links with other inputs show a resume option. Existing
   tab history takes priority during navigation. Storage failures leave the
   in-tab tracker usable. Clearing the save removes only the app's key.
+- **Pictures (from the user)** mark the title and the three ticket boxes. They
+  are the game's own art, cut to the drawing and shrunk to about three times
+  the size shown (`src/icons/`, 24 KB in all). They stick out of their row, so
+  the header keeps its height.
 
 ## Security
 
@@ -297,7 +301,7 @@ consecutive draws of the same banner. Rewards follow the exact draws.
 ## Not (yet) included
 
 - Seed finding — linked to ampuri's finder instead.
-- Item/ticket icons (text and rarity colours only for now).
+- Item icons (text and rarity colours only for now).
 - Regions other than BCEN.
 - Multi-rolls: if the game offers them for normal tickets they're just
   consecutive single rolls on one banner, which the search already covers.

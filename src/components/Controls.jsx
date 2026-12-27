@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { BANNERS, ITEMS, TICKETS, TICKET_KEYS, bannerItems } from "../engine/banners.js";
 import { MAX_TICKETS, clampTickets, parseSeed } from "../urlstate.js";
+import normal from "../icons/ticket-normal.png";
+import lucky from "../icons/ticket-lucky.png";
+import luckyG from "../icons/ticket-luckyG.png";
+
+const TICKET_ICONS = { normal, lucky, luckyG };
 
 // Each item once, under the first banner that has it (for the last-item menu).
 const LAST_ITEM_GROUPS = (() => {
@@ -56,7 +61,7 @@ export default function Controls({ st, update }) {
         {TICKET_KEYS.map((k) => (
           <label key={k} className="field ticket">
             <span>
-              <i className={`ticket-dot t-${k}`} /> {TICKETS[k].label}
+              <img src={TICKET_ICONS[k]} alt="" /> {TICKETS[k].label}
             </span>
             <input
               type="number"

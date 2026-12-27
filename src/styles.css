@@ -49,6 +49,9 @@ a { color: var(--teal-dark); }
 .topbar a { color: #fff; }
 .topbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .topbar h1 { font-size: 18px; margin: 0; flex: 1; }
+/* These pictures are taller than their text; negative margins keep the row's height. */
+.topbar h1 img { width: 1.4em; margin: -6px 0 -2px; vertical-align: middle; }
+.field.ticket img { width: 24px; margin: -6px 0 -4px; vertical-align: middle; }
 .tabs { display: flex; gap: 6px; }
 .tab {
   border: 1px solid #ffffff99;
@@ -151,15 +154,6 @@ button.link:hover { background: none; }
 .t-normal { --t: var(--t-normal); }
 .t-lucky { --t: var(--t-lucky); }
 .t-luckyG { --t: var(--t-luckyG); }
-.ticket-dot {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  vertical-align: -1px;
-  background: var(--t);
-  border: 1px solid #fff;
-}
 .ticket-badge {
   font-size: 11px;
   padding: 1px 7px;
@@ -457,9 +451,10 @@ table.track td.spacer { border: none; padding: 0; }
   .topbar h1 { font-size: 16px; flex-basis: 100%; }
   .field.seed input, .field.last select { width: 100%; max-width: none; }
   .field.seed, .field.last { flex: 1 1 100%; }
-  .tickets { width: 100%; }
+  .tickets { width: 100%; gap: 8px; }
   .field.ticket { flex: 1; min-width: 0; }
   .field.ticket input { width: 100%; }
+  .field.ticket img { width: 18px; } /* "Lucky tickets G" stays on one line at 360px */
   .app-item { min-width: 0; flex-basis: 100%; }
   .app-chips { min-width: 0; }
   .panel { padding: 12px 10px; }

@@ -243,6 +243,7 @@ src/
   exportPlan.js       # a path as a file for the Android auto-clicker
   derive.js           # what the tracker tab shows, from the state
   components/         # inputs, pickers, results, track table, instructions
+  icons/              # pictures for the title and the ticket boxes
 tests/                # engine, search, plan progress, URL state
 scripts/bench.mjs     # search timings
 DECISIONS.md          # mechanics, data provenance, design choices
@@ -260,5 +261,5 @@ DECISIONS.md          # mechanics, data provenance, design choices
 ## License
 
 Released into the **public domain** under [The Unlicense](LICENSE). Game data
-(item names, pools, rates) belongs to its owners; the Unlicense covers this
-project's code.
+(item names, pools, rates) and the game's pictures (`src/icons/`) belong to
+their owners; the Unlicense covers this project's code.
